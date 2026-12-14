@@ -1,80 +1,83 @@
-# PKGBUILD for FreeTube, built from GitHub source.
-#
-# Source is this repo (kafudz/Freetube) on GitHub at the pinned commit
-# below; its code is identical to the FreeTube development checkout
-# including the SABR / HTTP 403 fixes. Electron 45.6.0 is bundled
-# (Arch has no electron45 package yet), so this does not use the system
-# Electron like the AUR `freetube` package.
-#
-# Do NOT run makepkg in the repo root (its src/ is the project source).
-# Copy PKGBUILD to a clean directory first, then run: makepkg -si
+# Maintainer: FreeTube Native contributors
+# VCS package for the experimental Rust implementation.
+# The legacy Electron package remains available as `freetube`.
 
-pkgname=freetube
-pkgver=0.26.1
-pkgrel=3
-pkgdesc='An open source desktop YouTube player built with privacy in mind.'
-arch=('x86_64')
+pkgname=freetube-native-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='Experimental native Rust YouTube client powered by yt-dlp and mpv'
+arch=('x86_64' 'aarch64')
 url='https://github.com/kafudz/Freetube'
 license=('AGPL-3.0-or-later')
-depends=('gtk3' 'nss' 'libnotify' 'libxss' 'libxtst' 'xdg-utils' 'at-spi2-core' 'libsecret' 'alsa-lib' 'libxkbcommon' 'mesa')
-makedepends=('git' 'nodejs' 'pnpm' 'python')
-conflicts=('freetube-bin' 'freetube-git' 'freetube-local')
-options=('!strip' '!debug' '!lto' '!emptydirs')
-source=("git+https://github.com/kafudz/Freetube.git#commit=74822968ea47c0fd2c2ae8667715d3df4d1aca87")
+depends=(
+  'ffmpeg'
+  'libglvnd'
+  'libx11'
+  'libxcb'
+  'libxcursor'
+  'libxi'
+  'libxinerama'
+  'libxkbcommon'
+  'libxrandr'
+  'mpv'
+  'wayland'
+  'yt-dlp'
+)
+makedepends=('cargo' 'git' 'rust')
+provides=('freetube-native')
+conflicts=('freetube-native')
+source=('freetube::git+https://github.com/kafudz/Freetube.git#branch=main')
 sha256sums=('SKIP')
 
-prepare() {
-  cd "$srcdir/Freetube"
+pkgver() {
+  cd "$srcdir/freetube"
 
-  export PNPM_HOME="$srcdir/.pnpm-home"
-  pnpm config set store-dir "$srcdir/.pnpm-store" --location project >/dev/null 2>&1 || true
-  pnpm install --frozen-lockfile
+  local cargo_version revision commit
+  cargo_version="$(awk -F '"' '/^[[:space:]]*version[[:space:]]*=/ { print $2; exit }' native/Cargo.toml)"
+  revision="$(git rev-list --count HEAD)"
+  commit="$(git rev-parse --short=7 HEAD)"
+
+  [[ -n "$cargo_version" && -n "$revision" && -n "$commit" ]] || return 1
+  printf '%s.r%s.g%s\n' "$cargo_version" "$revision" "$commit"
 }
 
 build() {
-  cd "$srcdir/Freetube"
+  cd "$srcdir/freetube/native"
 
-  export ELECTRON_CACHE="$srcdir/.electron-cache"
-  export ELECTRON_BUILDER_CACHE="$srcdir/.electron-builder-cache"
-  export NODE_ENV=production
+  # Keep Cargo's registry/cache and target output inside makepkg's build tree.
+  export CARGO_HOME="$srcdir/cargo-home"
+  export CARGO_TARGET_DIR="$srcdir/cargo-target"
+  export CARGO_INCREMENTAL=0
 
-  pnpm run pack
-
-  node --input-type=module -e "
-    import { Arch, build, Platform } from 'electron-builder'
-    import config from './_scripts/ebuilder.config.mjs'
-
-    await build({
-      targets: Platform.LINUX.createTarget(['dir'], Arch.x64),
-      config: { ...config, linux: { ...config.linux, target: ['dir'] } },
-      publish: 'never'
-    })
-  "
+  # Cargo.lock should be committed alongside Cargo.toml for reproducible builds.
+  # Until that file is present in the upstream repository, Cargo resolves and
+  # records the compatible dependency versions during this build.
+  if [[ -f Cargo.lock ]]; then
+    cargo build --release --locked --manifest-path Cargo.toml
+  else
+    cargo build --release --manifest-path Cargo.toml
+  fi
 }
 
 package() {
-  cd "$srcdir/Freetube"
+  local repo_dir="$srcdir/freetube"
+  local native_dir="$repo_dir/native"
+  local binary="$srcdir/cargo-target/release/freetube-native"
 
-  install -d "$pkgdir/usr/lib/$pkgname" "$pkgdir/usr/bin"
-  cp -a build/linux-unpacked/. "$pkgdir/usr/lib/$pkgname/"
-  chmod 4755 "$pkgdir/usr/lib/$pkgname/chrome-sandbox"
-  ln -s "/usr/lib/$pkgname/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -Dm755 "$binary" \
+    "$pkgdir/usr/bin/freetube-native"
 
-  install -Dm644 _icons/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$pkgname.svg"
-  install -Dm644 _icons/iconColor.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/$pkgname.png"
+  install -Dm644 "$repo_dir/_icons/icon.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/freetube-native.svg"
 
-  cat > "$srcdir/$pkgname.desktop" <<DESKTOP
-[Desktop Entry]
-Name=FreeTube
-Comment=A private YouTube client
-Exec=$pkgname %U
-Terminal=false
-Type=Application
-Icon=$pkgname
-StartupWMClass=FreeTube
-Categories=AudioVideo;Video;Player;Feed;Network;
-MimeType=x-scheme-handler/freetube;
-DESKTOP
-  install -Dm644 "$srcdir/$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$native_dir/freetube-native.desktop" \
+    "$pkgdir/usr/share/applications/freetube-native.desktop"
+
+  install -Dm644 "$repo_dir/LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  install -Dm644 "$native_dir/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$native_dir/MIGRATION_STATUS.md" \
+    "$pkgdir/usr/share/doc/$pkgname/MIGRATION_STATUS.md"
 }

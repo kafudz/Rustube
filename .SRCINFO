@@ -1,0 +1,29 @@
+pkgbase = freetube-native-git
+	pkgdesc = Experimental native Rust YouTube client powered by yt-dlp and mpv
+	pkgver = 0.1.0.r0.g0000000
+	pkgrel = 1
+	url = https://github.com/kafudz/Freetube
+	arch = x86_64
+	arch = aarch64
+	license = AGPL-3.0-or-later
+	makedepends = cargo
+	makedepends = git
+	makedepends = rust
+	depends = ffmpeg
+	depends = libglvnd
+	depends = libx11
+	depends = libxcb
+	depends = libxcursor
+	depends = libxi
+	depends = libxinerama
+	depends = libxkbcommon
+	depends = libxrandr
+	depends = mpv
+	depends = wayland
+	depends = yt-dlp
+	provides = freetube-native
+	conflicts = freetube-native
+	source = freetube::git+https://github.com/kafudz/Freetube.git#branch=main
+	sha256sums = SKIP
+
+pkgname = freetube-native-git

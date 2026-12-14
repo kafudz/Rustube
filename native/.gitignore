@@ -1,0 +1,3 @@
+/target
+# Cargo.lock is intentionally committed: this is a binary, and a pinned
+# lockfile is what makes CI builds reproducible.

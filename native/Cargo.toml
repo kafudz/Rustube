@@ -19,7 +19,11 @@ serde_json = "1.0"
 url = "2.5"
 
 [profile.release]
-codegen-units = 1
+# NOTE: no `panic = "abort"` (it makes `cargo test --release` abort instead
+# of reporting failures) and no `codegen-units = 1` (for a binary that does
+# not use codegen-units at the workspace root it forces egui's whole dep
+# tree into single-unit compilation, multiplying CI build time for a
+# negligible runtime gain). Thin LTO + strip keep most of the size win.
 lto = "thin"
-panic = "abort"
 strip = true
+opt-level = 3

@@ -12,6 +12,42 @@ pub struct Video {
     pub duration: Option<f64>,
     #[serde(default)]
     pub thumbnail: Option<String>,
+    /// Channel ID (`UC…`) when yt-dlp provides one (full metadata, not flat search).
+    #[serde(default)]
+    pub channel_id: Option<String>,
+    #[serde(default)]
+    pub view_count: Option<u64>,
+    /// Unix timestamp (`timestamp` field of yt-dlp dump).
+    #[serde(default)]
+    pub timestamp: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Channel {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub thumbnail: Option<String>,
+}
+
+/// One played/downloaded video, mirroring the legacy NeDB `history` record
+/// fields we can populate without an integrated player (no watch progress —
+/// mpv is external and does not report position back to us).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct HistoryEntry {
+    pub video_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub author_id: String,
+    /// Unix time the video was opened/downloaded in this app.
+    #[serde(default)]
+    pub time_watched: i64,
+    #[serde(default)]
+    pub duration: Option<f64>,
+    #[serde(default)]
+    pub view_count: Option<u64>,
 }
 
 impl Video {
@@ -23,7 +59,10 @@ impl Video {
     }
 
     pub fn duration_label(&self) -> String {
-        let Some(seconds) = self.duration.filter(|value| value.is_finite() && *value >= 0.0) else {
+        let Some(seconds) = self
+            .duration
+            .filter(|value| value.is_finite() && *value >= 0.0)
+        else {
             return "Duration unavailable".to_owned();
         };
 
@@ -54,7 +93,10 @@ mod tests {
 
     #[test]
     fn formats_video_duration() {
-        let mut video = Video { duration: Some(65.0), ..Video::default() };
+        let mut video = Video {
+            duration: Some(65.0),
+            ..Video::default()
+        };
         assert_eq!(video.duration_label(), "1:05");
         video.duration = Some(3661.0);
         assert_eq!(video.duration_label(), "1:01:01");
@@ -69,6 +111,9 @@ mod tests {
             url: "http://example.com/track".to_owned(),
             ..Video::default()
         };
-        assert_eq!(video.display_url(), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+        assert_eq!(
+            video.display_url(),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        );
     }
 }

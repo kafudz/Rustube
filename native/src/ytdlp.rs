@@ -2,12 +2,41 @@ use crate::model::{DownloadEvent, Video};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc::Sender,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+        Arc,
+    },
+    time::{Duration, Instant},
 };
 use url::Url;
+
+/// How long a foreground yt-dlp invocation may run before we kill it.
+/// Without a deadline a stalled network read (bot wall, dead connection)
+/// leaves the UI in "Searching…" forever with a live child process.
+const CAPTURE_TIMEOUT: Duration = Duration::from_secs(60);
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// yt-dlp format selector, tuned for Intel integrated GPUs.
+///
+/// The untuned `bv*+ba/b` prefers the highest-resolution stream by yt-dlp's
+/// default sort, which today is frequently AV1 or VP9 4K. Intel iGPUs before
+/// Alder Lake have no AV1 decode and only partial VP9 10-bit accel, so mpv
+/// falls back to software decoding and pegs several cores. Prefer H.264
+/// (`avc1`, hardware-decoded by every Intel iGPU since Haswell) at or below
+/// the user's height cap, then any codec at the cap, then anything.
+pub fn format_selector(max_height: u32) -> String {
+    if max_height == 0 {
+        "bv*+ba/b".to_owned()
+    } else {
+        format!(
+            "bv*[height<={max_height}][vcodec^=avc1]+ba/b[height<={max_height}]/bv*[height<={max_height}]+ba/b/b"
+        )
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct YtDlp {
@@ -26,8 +55,20 @@ struct VideoDump {
     title: Option<String>,
     uploader: Option<String>,
     channel: Option<String>,
+    #[serde(default)]
+    channel_id: Option<String>,
     duration: Option<f64>,
     thumbnail: Option<String>,
+    #[serde(default)]
+    view_count: Option<u64>,
+    #[serde(default)]
+    timestamp: Option<i64>,
+}
+
+struct CapturedOutput {
+    status_success: bool,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
 }
 
 impl YtDlp {
@@ -42,14 +83,76 @@ impl YtDlp {
         &self.executable
     }
 
-    pub fn version(&self) -> Result<String> {
-        let output = Command::new(&self.executable)
-            .arg("--ignore-config")
-            .arg("--version")
+    /// True when the executable is a bare program name (`yt-dlp`) resolved
+    /// through `PATH` rather than a filesystem path. Callers handing the
+    /// binary to another program (mpv's ytdl hook) can then omit an explicit
+    /// path instead of fighting that program's option-value quoting rules.
+    pub fn is_bare_name(&self) -> bool {
+        self.executable
+            .parent()
+            .is_none_or(|parent| parent.as_os_str().is_empty())
+    }
+
+    /// Run yt-dlp capturing stdout/stderr, killing it after `timeout`.
+    ///
+    /// Reader threads drain both pipes concurrently: polling `try_wait`
+    /// without reading would deadlock once the child fills a pipe buffer.
+    fn run_capture(&self, args: &[String], timeout: Duration) -> Result<CapturedOutput> {
+        let mut child = Command::new(&self.executable)
+            .args(args)
             .stdin(Stdio::null())
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .with_context(|| format!("could not start {}", self.executable.display()))?;
-        if !output.status.success() {
+
+        let mut out_pipe = child.stdout.take().expect("stdout was piped");
+        let out_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = out_pipe.read_to_end(&mut buf);
+            buf
+        });
+        let mut err_pipe = child.stderr.take().expect("stderr was piped");
+        let err_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = err_pipe.read_to_end(&mut buf);
+            buf
+        });
+
+        let start = Instant::now();
+        let (status, timed_out) = loop {
+            match child.try_wait().context("could not poll yt-dlp")? {
+                Some(status) => break (status, false),
+                None if start.elapsed() > timeout => {
+                    let _ = child.kill();
+                    let status = child.wait().context("could not wait for yt-dlp")?;
+                    break (status, true);
+                }
+                None => std::thread::sleep(Duration::from_millis(25)),
+            }
+        };
+
+        let stdout = out_thread.join().unwrap_or_default();
+        let stderr = err_thread.join().unwrap_or_default();
+        if timed_out {
+            bail!(
+                "yt-dlp timed out after {}s (network stall?)",
+                timeout.as_secs()
+            );
+        }
+        Ok(CapturedOutput {
+            status_success: status.success(),
+            stdout,
+            stderr,
+        })
+    }
+
+    pub fn version(&self) -> Result<String> {
+        let output = self.run_capture(
+            &["--ignore-config".into(), "--version".into()],
+            VERSION_TIMEOUT,
+        )?;
+        if !output.status_success {
             bail!("yt-dlp returned an error while checking its version");
         }
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
@@ -65,30 +168,28 @@ impl YtDlp {
         }
 
         let limit = limit.clamp(1, 30);
-        let search_target = format!("ytsearch{limit}:{query}");
-        let output = Command::new(&self.executable)
-            .args([
-                "--ignore-config",
-                "--dump-single-json",
-                "--flat-playlist",
-                "--skip-download",
-                "--no-warnings",
-                "--no-progress",
-                "--no-colors",
-                "--no-call-home",
-                "--ignore-errors",
-                "--playlist-end",
-            ])
-            .arg(limit.to_string())
-            .arg(search_target)
-            .stdin(Stdio::null())
-            .stderr(Stdio::piped())
-            .output()
-            .with_context(|| format!("could not start {}", self.executable.display()))?;
+        let mut args: Vec<String> = [
+            "--ignore-config",
+            "--dump-single-json",
+            "--flat-playlist",
+            "--skip-download",
+            "--no-warnings",
+            "--no-progress",
+            "--no-colors",
+            "--no-call-home",
+            "--ignore-errors",
+            "--playlist-end",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        args.push(limit.to_string());
+        args.push(format!("ytsearch{limit}:{query}"));
 
-        if !output.status.success() {
+        let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
+        if !output.status_success {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            let details = stderr.lines().last().unwrap_or("unknown yt-dlp error");
+            let details = last_line(&stderr).unwrap_or("unknown yt-dlp error");
             bail!("Search failed: {details}");
         }
 
@@ -118,6 +219,9 @@ impl YtDlp {
                     uploader: entry.uploader.or(entry.channel).unwrap_or_default(),
                     duration: entry.duration,
                     thumbnail: entry.thumbnail,
+                    channel_id: entry.channel_id,
+                    view_count: entry.view_count,
+                    timestamp: entry.timestamp,
                 })
             })
             .collect())
@@ -125,26 +229,28 @@ impl YtDlp {
 
     pub fn video_info(&self, url: &str) -> Result<Video> {
         validate_youtube_url(url)?;
-        let output = Command::new(&self.executable)
-            .args([
-                "--ignore-config",
-                "--dump-single-json",
-                "--skip-download",
-                "--no-warnings",
-                "--no-progress",
-                "--no-colors",
-                "--no-call-home",
-                "--no-playlist",
-                url,
-            ])
-            .stdin(Stdio::null())
-            .stderr(Stdio::piped())
-            .output()
-            .context("could not start yt-dlp")?;
+        let args: Vec<String> = [
+            "--ignore-config",
+            "--dump-single-json",
+            "--skip-download",
+            "--no-warnings",
+            "--no-progress",
+            "--no-colors",
+            "--no-call-home",
+            "--no-playlist",
+            url,
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
 
-        if !output.status.success() {
+        let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
+        if !output.status_success {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("Could not read video information: {}", stderr.lines().last().unwrap_or("unknown error"));
+            bail!(
+                "Could not read video information: {}",
+                last_line(&stderr).unwrap_or("unknown error")
+            );
         }
 
         let dump: VideoDump = serde_json::from_slice(&output.stdout)
@@ -154,25 +260,36 @@ impl YtDlp {
             bail!("yt-dlp returned an invalid video ID");
         }
         let title = dump.title.unwrap_or_else(|| "Untitled video".to_owned());
-        // Use the validated video ID instead of retaining playlist parameters
-        // or an arbitrary URL supplied by the extractor.
-        let canonical_url = format!("https://www.youtube.com/watch?v={id}");
         Ok(Video {
+            url: format!("https://www.youtube.com/watch?v={id}"),
             id,
             title,
-            url: canonical_url,
             uploader: dump.uploader.or(dump.channel).unwrap_or_default(),
             duration: dump.duration,
             thumbnail: dump.thumbnail,
+            channel_id: dump.channel_id,
+            view_count: dump.view_count,
+            timestamp: dump.timestamp,
         })
     }
 
+    /// Download with progress events on `events`.
+    ///
+    /// Progress/info lines go to **stdout** (verified against yt-dlp
+    /// 2026.x: piping stdout to null, as a previous version did, silently
+    /// discards every `[download] N%` line and the UI sits at 0% until the
+    /// download finishes). Errors go to stderr, drained by a side thread so
+    /// the pipe cannot fill and block the child.
+    ///
+    /// Setting `cancel` kills the child at the next output line.
     pub fn download(
         &self,
         url: &str,
         destination: &Path,
+        max_height: u32,
         task_id: u64,
         events: &Sender<DownloadEvent>,
+        cancel: &Arc<AtomicBool>,
     ) -> Result<()> {
         validate_youtube_url(url)?;
         if !destination.is_absolute() {
@@ -181,11 +298,17 @@ impl YtDlp {
         std::fs::create_dir_all(destination)
             .with_context(|| format!("could not create {}", destination.display()))?;
 
+        let format = format_selector(max_height);
         let mut child = Command::new(&self.executable)
             .args([
                 "--ignore-config",
                 "--newline",
                 "--progress",
+                // At most one progress line per second: the default emits
+                // per network chunk, flooding the UI channel for nothing
+                // egui can repaint that fast.
+                "--progress-delta",
+                "1",
                 "--no-colors",
                 "--no-warnings",
                 "--no-call-home",
@@ -193,7 +316,9 @@ impl YtDlp {
                 "--no-overwrites",
                 "--no-playlist",
                 "--format",
-                "bv*+ba/b",
+            ])
+            .arg(&format)
+            .args([
                 "--merge-output-format",
                 "mkv",
                 "--trim-filenames",
@@ -205,29 +330,81 @@ impl YtDlp {
             .arg("%(title).160B [%(id)s].%(ext)s")
             .arg(url)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .context("could not start yt-dlp download")?;
 
-        let stderr = child.stderr.take().context("yt-dlp stderr was unavailable")?;
-        for line in BufReader::new(stderr).lines() {
+        // Drain stderr on a side thread; forward only ERROR lines (genuine
+        // failures) so routine chatter does not overwrite the progress line.
+        let err_events = events.clone();
+        let mut err_pipe = child
+            .stderr
+            .take()
+            .context("yt-dlp stderr was unavailable")?;
+        let err_thread = std::thread::spawn(move || {
+            let mut reader = BufReader::new(&mut err_pipe);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                let trimmed = line.trim();
+                if trimmed.starts_with("ERROR") || trimmed.starts_with("error") {
+                    let bounded: String = trimmed.chars().take(240).collect();
+                    let _ = err_events.send(DownloadEvent {
+                        task_id,
+                        progress: None,
+                        message: bounded,
+                        finished: false,
+                        failed: false,
+                    });
+                }
+                line.clear();
+            }
+        });
+
+        let stdout = child
+            .stdout
+            .take()
+            .context("yt-dlp stdout was unavailable")?;
+        let mut last_sent_percent: Option<u32> = None;
+        for line in BufReader::new(stdout).lines() {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = err_thread.join();
+                bail!("Download cancelled");
+            }
             let line = match line {
                 Ok(line) => line,
                 Err(error) => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    let _ = err_thread.join();
                     return Err(error).context("could not read yt-dlp download output");
                 }
             };
-            let progress = parse_progress(&line);
-            let clean_message = line.trim();
-            if !clean_message.is_empty() {
-                let bounded_message = clean_message.chars().take(240).collect::<String>();
+            let clean = line.trim();
+            if clean.is_empty() {
+                continue;
+            }
+            let progress = parse_progress(clean);
+            // Throttle: forward a progress event only when the integer
+            // percent changes; always forward informational lines.
+            let send = match progress {
+                Some(pct) => {
+                    let whole = pct as u32;
+                    last_sent_percent != Some(whole) || pct >= 100.0
+                }
+                None => true,
+            };
+            if send {
+                if let Some(pct) = progress {
+                    last_sent_percent = Some(pct as u32);
+                }
+                let bounded: String = clean.chars().take(240).collect();
                 let _ = events.send(DownloadEvent {
                     task_id,
                     progress,
-                    message: bounded_message,
+                    message: bounded,
                     finished: false,
                     failed: false,
                 });
@@ -235,6 +412,10 @@ impl YtDlp {
         }
 
         let status = child.wait().context("could not wait for yt-dlp")?;
+        let _ = err_thread.join();
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Download cancelled");
+        }
         if !status.success() {
             bail!("yt-dlp download failed with status {status}");
         }
@@ -254,6 +435,10 @@ impl Default for YtDlp {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn last_line(text: &str) -> Option<&str> {
+    text.lines().rfind(|line| !line.trim().is_empty())
 }
 
 pub fn validate_youtube_url(value: &str) -> Result<Url> {
@@ -279,7 +464,7 @@ pub fn validate_youtube_url(value: &str) -> Result<Url> {
     Ok(parsed)
 }
 
-fn is_valid_video_id(value: &str) -> bool {
+pub(crate) fn is_valid_video_id(value: &str) -> bool {
     (6..=20).contains(&value.len())
         && value
             .bytes()
@@ -302,7 +487,7 @@ fn parse_progress(line: &str) -> Option<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_valid_video_id, parse_progress, validate_youtube_url};
+    use super::{format_selector, is_valid_video_id, parse_progress, validate_youtube_url};
 
     #[test]
     fn accepts_youtube_watch_and_short_urls() {
@@ -331,5 +516,78 @@ mod tests {
         assert_eq!(parse_progress("[download]  34.7% of 10MiB"), Some(34.7));
         assert_eq!(parse_progress("[download] 100%"), Some(100.0));
         assert_eq!(parse_progress("[download] Destination: file.webm"), None);
+    }
+
+    /// Regression test: yt-dlp writes `[download] N%` progress to stdout,
+    /// not stderr. A stub binary reproducing that stream placement must
+    /// produce progress events — the previous implementation piped stdout
+    /// to null and the UI stayed at 0% for the whole download.
+    #[cfg(unix)]
+    #[test]
+    fn download_parses_progress_from_stdout() {
+        use std::sync::{atomic::AtomicBool, mpsc, Arc};
+
+        let dir = std::env::temp_dir().join(format!("freetube-ytdlp-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stub = dir.join("yt-dlp-stub");
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\n\
+             echo '[youtube] abc123: Downloading webpage'\n\
+             echo '[download] Destination: /tmp/x.mkv'\n\
+             echo '[download]  34.7% of   10.00MiB at    1.00MiB/s ETA 00:06'\n\
+             echo '[download] 100.0% of   10.00MiB in 00:00:10 at    1.00MiB/s'\n",
+        )
+        .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        std::env::set_var("FREETUBE_YT_DLP_PATH", &stub);
+        let ytdlp = super::YtDlp::new();
+        std::env::remove_var("FREETUBE_YT_DLP_PATH");
+
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        ytdlp
+            .download(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                &dir,
+                1080,
+                7,
+                &tx,
+                &cancel,
+            )
+            .unwrap();
+
+        let mut saw_progress = false;
+        let mut saw_finished = false;
+        while let Ok(event) = rx.try_recv() {
+            assert_eq!(event.task_id, 7);
+            if event.progress == Some(34.7) {
+                saw_progress = true;
+            }
+            if event.finished && event.progress == Some(100.0) {
+                saw_finished = true;
+            }
+        }
+        assert!(
+            saw_progress,
+            "stdout progress line was not forwarded as an event"
+        );
+        assert!(saw_finished, "missing terminal completion event");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn format_selector_prefers_hw_decodable_h264_under_cap() {
+        let selector = format_selector(1080);
+        // H.264 (avc1) preferred first — hardware-decoded on all Intel iGPUs.
+        assert!(selector.starts_with("bv*[height<=1080][vcodec^=avc1]+ba/"));
+        assert!(selector.contains("[height<=1080]"));
+        assert!(
+            selector.ends_with("/b"),
+            "must fall back to any format: {selector}"
+        );
+        assert_eq!(format_selector(0), "bv*+ba/b");
     }
 }
