@@ -1,5 +1,7 @@
 mod app;
+mod dearrow;
 mod importer;
+mod invidious;
 mod model;
 mod player;
 mod storage;

@@ -129,6 +129,7 @@ fn valid_thumbnail_url(url: &str) -> bool {
         || host.ends_with(".ytimg.com")
         || host.ends_with(".googleusercontent.com")
         || host.ends_with(".ggpht.com")
+        || host == "dearrow-thumb.ajay.app"
 }
 
 fn decode_thumbnail(bytes: &[u8]) -> Option<egui::ColorImage> {
@@ -414,6 +415,22 @@ pub struct RustubeApp {
     thumb_failed: std::collections::HashSet<String>,
     thumb_sender: Sender<(String, Result<Vec<u8>, String>)>,
     thumb_receiver: Receiver<(String, Result<Vec<u8>, String>)>,
+    /// Picture-in-picture mode (X11 embed floating window).
+    pip: bool,
+    dearrow_sender: Sender<(String, Option<crate::dearrow::Branding>)>,
+    dearrow_receiver: Receiver<(String, Option<crate::dearrow::Branding>)>,
+    /// Branding for the currently-watched video: `(video_id, branding)`.
+    dearrow_state: Option<(String, crate::dearrow::Branding)>,
+    comments_sender: Sender<(String, Result<Vec<crate::model::Comment>, String>)>,
+    comments_receiver: Receiver<(String, Result<Vec<crate::model::Comment>, String>)>,
+    comments: Vec<crate::model::Comment>,
+    comments_loading: bool,
+    comments_for: Option<String>,
+    new_playlist_name: String,
+    renaming_playlist: Option<String>,
+    rename_text: String,
+    delete_confirm: Option<String>,
+    invidious_instance_edit: String,
 }
 
 impl RustubeApp {
@@ -474,8 +491,11 @@ impl RustubeApp {
                 })
         };
         let (thumb_tx, thumb_rx) = mpsc::channel();
+        let (dearrow_tx, dearrow_rx) = mpsc::channel();
+        let (comments_tx, comments_rx) = mpsc::channel();
         let settings = storage::load_settings();
         let download_directory_edit = settings.download_directory.clone();
+        let invidious_instance_edit = settings.invidious_instance.clone();
         let (download_sender, download_receiver) = mpsc::channel();
         let ytdlp = YtDlp::new();
         let version_probe = ytdlp.clone();
@@ -536,6 +556,20 @@ impl RustubeApp {
             thumb_failed: std::collections::HashSet::new(),
             thumb_sender: thumb_tx,
             thumb_receiver: thumb_rx,
+            pip: false,
+            dearrow_sender: dearrow_tx,
+            dearrow_receiver: dearrow_rx,
+            dearrow_state: None,
+            comments_sender: comments_tx,
+            comments_receiver: comments_rx,
+            comments: Vec::new(),
+            comments_loading: false,
+            comments_for: None,
+            new_playlist_name: String::new(),
+            renaming_playlist: None,
+            rename_text: String::new(),
+            delete_confirm: None,
+            invidious_instance_edit,
         }
     }
 
@@ -605,11 +639,17 @@ impl RustubeApp {
         self.search_was_url = is_url;
         let (sender, receiver) = mpsc::channel();
         let ytdlp = self.ytdlp.clone();
+        let invidious = self
+            .settings
+            .invidious_enabled
+            .then(|| self.settings.invidious_instance.clone());
         self.workers.spawn(move || {
             // http:// goes through video_info too, which rejects it with a
             // clear message instead of treating the URL as search text.
             let result = if query.starts_with("https://") || query.starts_with("http://") {
                 ytdlp.video_info(&query).map(|video| vec![video])
+            } else if let Some(instance) = &invidious {
+                crate::invidious::search(instance, &query, 20)
             } else {
                 ytdlp.search(&query, 20)
             }
@@ -727,6 +767,7 @@ impl RustubeApp {
         if let Some(embed) = self.embed.take() {
             embed.destroy();
         }
+        self.pip = false;
         self.video_rect = None;
     }
 
@@ -1016,14 +1057,20 @@ impl RustubeApp {
         self.feed_cancel = Some(cancel.clone());
         let (sender, receiver) = mpsc::channel();
         let ytdlp = self.ytdlp.clone();
+        let invidious = self
+            .settings
+            .invidious_enabled
+            .then(|| self.settings.invidious_instance.clone());
         self.workers.spawn(move || {
             for channel_id in channel_ids {
                 if cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                let result = ytdlp
-                    .channel_videos(&channel_id, 5)
-                    .map_err(|e| e.to_string());
+                let result = match &invidious {
+                    Some(instance) => crate::invidious::channel_videos(instance, &channel_id, 5),
+                    None => ytdlp.channel_videos(&channel_id, 5),
+                }
+                .map_err(|e| e.to_string());
                 let _ = sender.send((generation, channel_id, result));
             }
         });
@@ -1169,6 +1216,27 @@ impl RustubeApp {
                     self.import_receiver = None;
                     self.error_message = Some("The import worker stopped unexpectedly".to_owned());
                 }
+            }
+        }
+
+        while let Ok((video_id, Some(branding))) = self.dearrow_receiver.try_recv() {
+            let is_current = self.watch.as_ref().is_some_and(|w| w.id == video_id);
+            if is_current {
+                self.dearrow_state = Some((video_id, branding));
+            }
+        }
+
+        while let Ok((video_id, result)) = self.comments_receiver.try_recv() {
+            if self.comments_for.as_deref() != Some(video_id.as_str()) {
+                continue;
+            }
+            self.comments_loading = false;
+            match result {
+                Ok(comments) => {
+                    self.status_message = format!("Loaded {} comments", comments.len());
+                    self.comments = comments;
+                }
+                Err(error) => self.error_message = Some(error),
             }
         }
 
@@ -1423,7 +1491,37 @@ impl RustubeApp {
         self.watch = Some(video.clone());
         self.watch_queue = queue;
         self.current_tab = Tab::Watch;
+        self.dearrow_state = None;
+        self.comments.clear();
+        self.comments_for = None;
+        self.comments_loading = false;
+        if self.settings.dearrow {
+            let sender = self.dearrow_sender.clone();
+            let video_id = video.id.clone();
+            self.workers.spawn(move || {
+                let branding = crate::dearrow::fetch(&video_id).ok();
+                let _ = sender.send((video_id, branding));
+            });
+        }
         self.play_video(&video);
+    }
+
+    fn load_comments(&mut self, video: &Video) {
+        if self.comments_loading {
+            return;
+        }
+        self.comments_loading = true;
+        self.comments_for = Some(video.id.clone());
+        self.comments.clear();
+        let sender = self.comments_sender.clone();
+        let video_id = video.id.clone();
+        let url = video.display_url();
+        let ytdlp = self.ytdlp.clone();
+        self.workers.spawn(move || {
+            let result = ytdlp.comments(&url, 20).map_err(|e| e.to_string());
+            let _ = sender.send((video_id, result));
+        });
+        self.status_message = "Loading comments (yt-dlp extraction can take a while)…".to_owned();
     }
 
     /// Latest cached feed videos as owned `Video`s (newest first).
@@ -1444,7 +1542,10 @@ impl RustubeApp {
         let Some(session) = &mut self.player else {
             return;
         };
+        let embed_present = self.embed.is_some();
+        let pip_active = self.pip;
         let mut stop_clicked = false;
+        let mut pip_toggle = false;
         egui::TopBottomPanel::bottom("player")
             .frame(
                 egui::Frame::default()
@@ -1459,6 +1560,13 @@ impl RustubeApp {
                     }
                     if ui.button("⏹").clicked() {
                         stop_clicked = true;
+                    }
+                    if embed_present
+                        && ui
+                            .button(if pip_active { "Exit PiP" } else { "PiP" })
+                            .clicked()
+                    {
+                        pip_toggle = true;
                     }
                     ui.label(RichText::new(session.title.as_str()).strong().size(12.0));
                     ui.add_space(8.0);
@@ -1503,6 +1611,13 @@ impl RustubeApp {
                     });
                 });
             });
+        if pip_toggle {
+            let new_pip = !self.pip;
+            if let Some(embed) = &mut self.embed {
+                embed.set_pip(new_pip);
+            }
+            self.pip = new_pip;
+        }
         if stop_clicked {
             self.stop_player();
             self.status_message = "Playback stopped".to_owned();
@@ -2090,6 +2205,23 @@ impl RustubeApp {
             return;
         };
         self.queue_thumbnails(ui.ctx(), std::slice::from_ref(&current));
+        let dearrow_branding = self
+            .dearrow_state
+            .as_ref()
+            .filter(|(id, _)| id == &current.id)
+            .map(|(_, branding)| branding.clone());
+        if let Some(thumb_url) = dearrow_branding
+            .as_ref()
+            .and_then(|b| b.thumbnail_url.clone())
+        {
+            let key = format!("{}#dearrow", current.id);
+            self.request_thumbnails(ui.ctx(), &[(key, thumb_url)]);
+        }
+        let display_title = dearrow_branding
+            .as_ref()
+            .and_then(|b| b.title.clone())
+            .unwrap_or_else(|| current.title.clone());
+        let using_dearrow_title = display_title != current.title;
         let queue: Vec<Video> = self
             .watch_queue
             .iter()
@@ -2115,6 +2247,7 @@ impl RustubeApp {
         let mut toggle_subscribe = false;
         let mut open_id: Option<String> = None;
         let mut caption_pick: Option<String> = None;
+        let mut load_comments_clicked = false;
 
         if ui.small_button("← Back").clicked() {
             back = true;
@@ -2150,7 +2283,11 @@ impl RustubeApp {
                         egui::CornerRadius::same(12),
                         Color32::from_rgb(31, 31, 31),
                     );
-                    match self.thumbnails.get(&current.id) {
+                    let player_texture = self
+                        .thumbnails
+                        .get(&format!("{}#dearrow", current.id))
+                        .or_else(|| self.thumbnails.get(&current.id));
+                    match player_texture {
                         Some((texture, size)) => {
                             painter.image(
                                 texture.id(),
@@ -2200,11 +2337,18 @@ impl RustubeApp {
 
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new(current.title.as_str())
+                        RichText::new(display_title.as_str())
                             .size(17.0)
                             .strong()
                             .color(Color32::from_rgb(241, 241, 241)),
                     );
+                    if using_dearrow_title {
+                        ui.label(
+                            RichText::new(format!("DeArrow title · original: {}", current.title))
+                                .size(11.0)
+                                .color(Color32::from_gray(140)),
+                        );
+                    }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         let channel = if current.uploader.is_empty() {
@@ -2346,6 +2490,61 @@ impl RustubeApp {
                                     .color(Color32::from_rgb(140, 140, 140)),
                             );
                         });
+                    ui.add_space(14.0);
+                    // Comments (loaded on demand via yt-dlp extraction).
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Comments").size(14.0).strong());
+                        if self.comments_loading {
+                            ui.spinner();
+                            ui.label("Loading comments…");
+                        } else if self.comments_for.as_deref() == Some(current.id.as_str())
+                            && !self.comments.is_empty()
+                        {
+                            ui.label(
+                                RichText::new(format!("({})", self.comments.len()))
+                                    .size(11.0)
+                                    .color(Color32::from_gray(160)),
+                            );
+                            if ui.small_button("↻ Reload").clicked() {
+                                load_comments_clicked = true;
+                            }
+                        } else if ui.small_button("Load comments").clicked() {
+                            load_comments_clicked = true;
+                        }
+                    });
+                    if self.comments_for.as_deref() == Some(current.id.as_str())
+                        && !self.comments.is_empty()
+                    {
+                        egui::ScrollArea::vertical()
+                            .id_salt("watch-comments")
+                            .max_height(320.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for comment in &self.comments {
+                                    ui.horizontal(|ui| {
+                                        draw_avatar(ui, &comment.author, 28.0);
+                                        ui.vertical(|ui| {
+                                            ui.set_width(ui.available_width());
+                                            let mut head = comment.author.clone();
+                                            if let Some(likes) = comment.likes {
+                                                head.push_str(&format!(
+                                                    " · {} likes",
+                                                    fmt_compact(likes)
+                                                ));
+                                            }
+                                            if let Some(ts) = comment.time {
+                                                head.push_str(&format!(" · {}", age_label(ts)));
+                                            }
+                                            ui.label(RichText::new(head).size(11.0).strong());
+                                            ui.label(
+                                                RichText::new(comment.text.as_str()).size(12.0),
+                                            );
+                                        });
+                                    });
+                                    ui.add_space(8.0);
+                                }
+                            });
+                    }
                 },
             );
 
@@ -2425,6 +2624,9 @@ impl RustubeApp {
         });
 
         self.video_rect = captured_rect;
+        if load_comments_clicked {
+            self.load_comments(&current);
+        }
         if let Some(lang) = caption_pick {
             self.settings.caption_lang = lang;
             match storage::save_settings(&self.settings) {
@@ -2668,31 +2870,157 @@ impl RustubeApp {
 
         ui.add_space(16.0);
         ui.label(RichText::new(format!("Playlists ({})", self.library.playlists.len())).strong());
+        // Create-playlist row.
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_playlist_name)
+                    .hint_text("New playlist name…")
+                    .desired_width(220.0),
+            );
+            if ui.button("Create").clicked() {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                let id = format!("pl-{now_ms}");
+                if self
+                    .library
+                    .create_playlist(&id, &self.new_playlist_name.clone())
+                {
+                    self.new_playlist_name.clear();
+                    self.save_library_best_effort();
+                    self.status_message = "Playlist created".to_owned();
+                } else {
+                    self.error_message =
+                        Some("Playlist name must be non-empty and unique".to_owned());
+                }
+            }
+        });
+        let mut remove_target: Option<(String, String)> = None;
+        let mut start_rename: Option<String> = None;
+        let mut save_rename: Option<String> = None;
+        let mut cancel_rename = false;
+        let mut delete_target: Option<String> = None;
         if self.library.playlists.is_empty() {
             ui.label(
-                RichText::new(
-                    "None imported yet. Use “+ List” on a video after importing or creating one.",
-                )
-                .color(Color32::from_gray(135)),
+                RichText::new("None yet — create one above, import legacy playlists, or use “+ List” on a video after importing.")
+                    .color(Color32::from_gray(135)),
             );
         } else {
             egui::ScrollArea::vertical()
                 .id_salt("library-playlists")
-                .max_height(220.0)
+                .max_height(260.0)
                 .show(ui, |ui| {
                     for playlist in &self.library.playlists {
-                        ui.label(
-                            RichText::new(format!("{} ({})", playlist.name, playlist.videos.len()))
-                                .strong(),
-                        );
+                        let pid = playlist.id.clone();
+                        if self.renaming_playlist.as_deref() == Some(pid.as_str()) {
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.rename_text)
+                                        .desired_width(200.0),
+                                );
+                                if ui.small_button("Save").clicked() {
+                                    save_rename = Some(pid.clone());
+                                }
+                                if ui.small_button("Cancel").clicked() {
+                                    cancel_rename = true;
+                                }
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} ({}){}",
+                                        playlist.name,
+                                        playlist.videos.len(),
+                                        if playlist.protected {
+                                            " · protected"
+                                        } else {
+                                            ""
+                                        }
+                                    ))
+                                    .strong(),
+                                );
+                                if ui.small_button("Rename").clicked() {
+                                    start_rename = Some(pid.clone());
+                                }
+                                if !playlist.protected {
+                                    if self.delete_confirm.as_deref() == Some(pid.as_str()) {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("Confirm delete")
+                                                        .color(Color32::from_rgb(255, 120, 110)),
+                                                )
+                                                .small(),
+                                            )
+                                            .clicked()
+                                        {
+                                            delete_target = Some(pid.clone());
+                                        }
+                                    } else if ui.small_button("Delete").clicked() {
+                                        delete_target = Some(format!("confirm:{pid}"));
+                                    }
+                                }
+                            });
+                        }
                         for video in playlist.videos.iter().take(20) {
-                            ui.label(format!("    {} — {}", video.title, video.author));
+                            ui.horizontal(|ui| {
+                                ui.label(format!("    {} — {}", video.title, video.author));
+                                if ui.small_button("✕").clicked() {
+                                    remove_target = Some((pid.clone(), video.video_id.clone()));
+                                }
+                            });
                         }
                         if playlist.videos.len() > 20 {
                             ui.label(format!("    … +{} more", playlist.videos.len() - 20));
                         }
+                        ui.add_space(4.0);
                     }
                 });
+        }
+        if let Some(pid) = start_rename {
+            self.rename_text = self
+                .library
+                .playlists
+                .iter()
+                .find(|p| p.id == pid)
+                .map(|p| p.name.clone())
+                .unwrap_or_default();
+            self.renaming_playlist = Some(pid);
+        }
+        if cancel_rename {
+            self.renaming_playlist = None;
+        }
+        if let Some(pid) = save_rename {
+            if self
+                .library
+                .rename_playlist(&pid, &self.rename_text.clone())
+            {
+                self.save_library_best_effort();
+                self.status_message = "Playlist renamed".to_owned();
+            }
+            self.renaming_playlist = None;
+        }
+        if let Some(target) = delete_target {
+            if let Some(pid) = target.strip_prefix("confirm:") {
+                self.delete_confirm = Some(pid.to_owned());
+            } else if self.library.delete_playlist(&target) {
+                self.delete_confirm = None;
+                if self.renaming_playlist.as_deref() == Some(target.as_str()) {
+                    self.renaming_playlist = None;
+                }
+                self.save_library_best_effort();
+                self.status_message = "Playlist deleted".to_owned();
+            } else {
+                self.error_message = Some("Cannot delete a protected playlist".to_owned());
+            }
+        }
+        if let Some((pid, video_id)) = remove_target {
+            if self.library.remove_from_playlist(&pid, &video_id) {
+                self.save_library_best_effort();
+                self.status_message = "Removed from playlist".to_owned();
+            }
         }
 
         ui.add_space(16.0);
@@ -2743,6 +3071,11 @@ impl RustubeApp {
                     Some("The download directory must be an absolute path".to_owned());
             } else {
                 self.settings.download_directory = path.to_string_lossy().into_owned();
+                self.settings.invidious_instance = self
+                    .invidious_instance_edit
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_owned();
                 match storage::save_settings(&self.settings) {
                     Ok(()) => {
                         self.status_message = "Settings saved".to_owned();
@@ -2774,6 +3107,24 @@ impl RustubeApp {
         );
         ui.label(
             RichText::new("Marks sponsor/intro/outro segments as chapters in downloads and mpv playback. Press Save settings to persist.")
+                .size(11.0)
+                .color(Color32::from_gray(140)),
+        );
+        ui.add_space(8.0);
+        ui.checkbox(
+            &mut self.settings.dearrow,
+            "DeArrow titles/thumbnails (contacts sponsor.ajay.app + dearrow-thumb.ajay.app)",
+        );
+        ui.checkbox(
+            &mut self.settings.invidious_enabled,
+            "Use Invidious instance for search/feed instead of yt-dlp",
+        );
+        ui.horizontal(|ui| {
+            ui.label("Instance:");
+            ui.text_edit_singleline(&mut self.invidious_instance_edit);
+        });
+        ui.label(
+            RichText::new("Host only, e.g. inv.nadeko.net (https assumed). Press Save settings to persist all of the above.")
                 .size(11.0)
                 .color(Color32::from_gray(140)),
         );
@@ -2901,8 +3252,9 @@ impl eframe::App for RustubeApp {
                     });
             });
 
-        // Sync the embedded mpv surface to the Watch-page player rect.
-        if self.embed.is_some() {
+        // Sync the embedded mpv surface to the Watch-page player rect
+        // (skipped in PiP, where the window floats independently).
+        if self.embed.is_some() && !self.pip {
             let target = if self.current_tab == Tab::Watch && self.player.is_some() {
                 self.video_rect
             } else {

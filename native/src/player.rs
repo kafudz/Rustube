@@ -222,6 +222,10 @@ pub fn connect(
 pub struct X11Embed {
     conn: x11rb::rust_connection::RustConnection,
     child: u32,
+    parent: u32,
+    root: u32,
+    screen_w: u16,
+    screen_h: u16,
     mapped: bool,
     last_rect: Option<(i32, i32, u32, u32)>,
 }
@@ -233,7 +237,13 @@ impl X11Embed {
         use x11rb::protocol::xproto::ConnectionExt as _;
         use x11rb::protocol::xproto::{CreateWindowAux, EventMask, WindowClass};
 
-        let (conn, _) = x11rb::connect(None::<&str>).context("no X11 display for embedding")?;
+        let (conn, screen_num) =
+            x11rb::connect(None::<&str>).context("no X11 display for embedding")?;
+        let (root, screen_w, screen_h) = {
+            let setup = conn.setup();
+            let screen = &setup.roots[screen_num];
+            (screen.root, screen.width_in_pixels, screen.height_in_pixels)
+        };
         let parent = parent_window as u32;
         let attrs = conn
             .get_window_attributes(parent)
@@ -268,6 +278,10 @@ impl X11Embed {
         Ok(Self {
             conn,
             child,
+            parent,
+            root,
+            screen_w,
+            screen_h,
             mapped: false,
             last_rect: None,
         })
@@ -300,6 +314,38 @@ impl X11Embed {
                     self.mapped = false;
                 }
             }
+        }
+        let _ = self.conn.flush();
+    }
+
+    /// Picture-in-picture: reparent the child to the root window as a
+    /// small floating override-redirect window (bottom-right), or back
+    /// into the app window when `on` is false. While in PiP the caller
+    /// must not `sync` geometry (the window is no longer ours to place).
+    pub fn set_pip(&mut self, on: bool) {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConfigureWindowAux};
+        if on {
+            let _ = self.conn.change_window_attributes(
+                self.child,
+                &ChangeWindowAttributesAux::new().override_redirect(Some(1u32)),
+            );
+            let x = self.screen_w.saturating_sub(340) as i16;
+            let y = self.screen_h.saturating_sub(220) as i16;
+            let _ = self.conn.reparent_window(self.child, self.root, x, y);
+            let aux = ConfigureWindowAux::new().width(320u32).height(180u32);
+            let _ = self.conn.configure_window(self.child, &aux);
+            let _ = self.conn.map_window(self.child);
+            self.mapped = true;
+        } else {
+            let _ = self.conn.change_window_attributes(
+                self.child,
+                &ChangeWindowAttributesAux::new().override_redirect(Some(0u32)),
+            );
+            let _ = self.conn.reparent_window(self.child, self.parent, 0, 0);
+            self.mapped = false;
+            self.last_rect = None;
         }
         let _ = self.conn.flush();
     }

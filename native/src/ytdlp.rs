@@ -1,4 +1,4 @@
-use crate::model::{Chapter, DownloadEvent, Video};
+use crate::model::{Chapter, Comment, DownloadEvent, Video};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::{
@@ -585,6 +585,97 @@ impl YtDlp {
 impl Default for YtDlp {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Fetch a URL with curl (argv-only, no shell) and return the body.
+/// Used for the Invidious and DeArrow APIs and thumbnail images —
+/// callers construct and validate URLs themselves.
+pub(crate) fn http_get(url: &str, max_secs: u32, max_bytes: u64) -> Result<Vec<u8>> {
+    let mut command = Command::new("curl");
+    set_pdeathsig(&mut command);
+    let output = command
+        .args([
+            "-fsSL",
+            "--max-time",
+            &max_secs.to_string(),
+            "--max-filesize",
+            &max_bytes.to_string(),
+            url,
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .with_context(|| format!("could not start curl for {url}"))?;
+    if !output.status.success() {
+        bail!("GET {url} failed with {}", output.status);
+    }
+    Ok(output.stdout)
+}
+
+#[derive(Debug, Deserialize)]
+struct CommentsDump {
+    #[serde(default)]
+    comments: Option<Vec<CommentDump>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CommentDump {
+    author: Option<String>,
+    text: Option<String>,
+    like_count: Option<u64>,
+    time: Option<i64>,
+}
+
+impl YtDlp {
+    /// Top comments for a video via yt-dlp comment extraction. This is
+    /// markedly slower than metadata/search (it paginates YouTube's
+    /// comment API), hence the generous timeout and caller-initiated use.
+    pub fn comments(&self, url: &str, limit: usize) -> Result<Vec<Comment>> {
+        validate_youtube_url(url)?;
+        let limit = limit.clamp(1, 100);
+        let args: Vec<String> = [
+            "--ignore-config",
+            "--write-comments",
+            "--skip-download",
+            "--dump-single-json",
+            "--no-warnings",
+            "--no-progress",
+            "--no-colors",
+            "--no-playlist",
+            "--extractor-args",
+            &format!("youtube:comment_sort=top;max_comments={limit}"),
+            url,
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let output = self.run_capture(&args, Duration::from_secs(120))?;
+        if !output.status_success {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!(
+                "Could not load comments: {}",
+                last_line(&stderr).unwrap_or("unknown yt-dlp error")
+            );
+        }
+        let dump: CommentsDump = serde_json::from_slice(&output.stdout)
+            .context("yt-dlp returned invalid JSON for comments")?;
+        Ok(dump
+            .comments
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|c| {
+                let text = c.text?.trim().to_owned();
+                if text.is_empty() {
+                    return None;
+                }
+                Some(Comment {
+                    author: c.author.unwrap_or_else(|| "Unknown".to_owned()),
+                    text,
+                    likes: c.like_count,
+                    time: c.time,
+                })
+            })
+            .collect())
     }
 }
 

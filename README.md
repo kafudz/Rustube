@@ -41,7 +41,7 @@ Rustube is a staged rewrite and is **not yet at feature parity** with upstream F
 | Watch videos without ads | ✅ via mpv |
 | No Google tracking (no cookies/JS session) | ✅ |
 | Built-in extractor (youtubei.js) | ✅ replaced by yt-dlp |
-| Invidious API backend | ❌ not ported |
+| Invidious API backend | ✅ opt-in per-instance (search + feed) |
 | Subscribe without an account | ✅ + feed refresh |
 | External proxy (e.g. Tor) | ❌ not ported |
 | Local subscriptions/playlists/history search | ✅ imported + recorded locally |
@@ -50,18 +50,19 @@ Rustube is a staged rewrite and is **not yet at feature parity** with upstream F
 | Trending / most-popular pages | ❌ |
 | Video chapters | ✅ parsed/displayed for URL-resolved videos |
 | SponsorBlock | ✅ opt-in marking (downloads + mpv) |
-| DeArrow | ❌ |
+| DeArrow | ✅ opt-in titles/thumbnails |
 | Browser-extension deep links | ❌ |
 | External player | ✅ mpv integrated via IPC (also the player) |
 | Full theme support | ❌ (fixed dark theme) |
 | Video screenshot | ❌ |
 | Multiple windows | ❌ |
-| Mini player (PiP) | ❌ |
+| Mini player (PiP) | ✅ on X11 (floating embed window) |
 | Keyboard shortcuts | ◐ Esc cancels search/refresh |
 | Family-friendly filter | ❌ |
 | Distraction-free settings | ❌ |
-| Channel posts / comments | ❌ |
-| Captions | ◐ tracks listed + selectable preference; rendering is mpv's |
+| Comments | ✅ top comments on Watch page (yt-dlp extraction) |
+| Channel posts | ❌ |
+| Captions | ✅ selectable preference (`--sub-lang`); rendering is mpv's |
 | Integrated player with watch progress | ✅ controls + progress; video embedded in-window on X11 |
 
 See [`native/MIGRATION_STATUS.md`](native/MIGRATION_STATUS.md) for the component map, the mpv player decision, and the remaining porting sequence.

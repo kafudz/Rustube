@@ -24,6 +24,12 @@ pub struct Settings {
     pub active_profile: String,
     /// Preferred caption language passed to mpv (`--sub-lang`); empty = mpv default.
     pub caption_lang: String,
+    /// Opt-in DeArrow branding lookup (sponsor.ajay.app) for titles/thumbnails.
+    pub dearrow: bool,
+    /// Use an Invidious instance instead of yt-dlp for search/feed fetching.
+    pub invidious_enabled: bool,
+    /// Invidious instance host (e.g. `inv.nadeko.net`); used only when enabled.
+    pub invidious_instance: String,
 }
 
 fn default_max_height() -> u32 {
@@ -39,6 +45,9 @@ impl Default for Settings {
             sponsorblock: false,
             active_profile: "allChannels".to_owned(),
             caption_lang: String::new(),
+            dearrow: false,
+            invidious_enabled: false,
+            invidious_instance: String::new(),
         }
     }
 }
@@ -187,6 +196,62 @@ impl LibraryState {
         self.feed_cache.remove(channel_id);
         self.schema_version = 2;
         self.subscriptions.len() != before
+    }
+
+    pub fn create_playlist(&mut self, id: &str, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() || self.playlists.iter().any(|p| p.id == id) {
+            return false;
+        }
+        self.playlists.push(Playlist {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            ..Default::default()
+        });
+        self.schema_version = 2;
+        true
+    }
+
+    pub fn rename_playlist(&mut self, id: &str, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        match self.playlists.iter_mut().find(|p| p.id == id) {
+            Some(playlist) => {
+                playlist.name = name.to_owned();
+                self.schema_version = 2;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Delete a playlist. Protected (legacy system) playlists refuse.
+    pub fn delete_playlist(&mut self, id: &str) -> bool {
+        let Some(pos) = self.playlists.iter().position(|p| p.id == id) else {
+            return false;
+        };
+        if self.playlists[pos].protected {
+            return false;
+        }
+        self.playlists.remove(pos);
+        self.schema_version = 2;
+        true
+    }
+
+    pub fn remove_from_playlist(&mut self, id: &str, video_id: &str) -> bool {
+        let Some(playlist) = self.playlists.iter_mut().find(|p| p.id == id) else {
+            return false;
+        };
+        let before = playlist.videos.len();
+        playlist.videos.retain(|v| v.video_id != video_id);
+        if playlist.videos.len() != before {
+            self.schema_version = 2;
+            true
+        } else {
+            false
+        }
     }
 
     /// Add a video to a playlist (by ID); returns false if already present
@@ -348,6 +413,33 @@ mod library_tests {
         assert_eq!(lib.history[0].watch_progress, Some(42.5));
         assert!(!lib.update_watch_progress("missing", 1.0));
         assert!(!lib.update_watch_progress("v1", f64::NAN));
+    }
+
+    #[test]
+    fn playlist_crud_respects_protected() {
+        let mut lib = LibraryState::default();
+        assert!(lib.create_playlist("pl1", "Mine"));
+        assert!(!lib.create_playlist("pl1", "Dup id"));
+        assert!(!lib.create_playlist("pl2", "  "));
+        assert!(lib.rename_playlist("pl1", "Renamed"));
+        assert_eq!(lib.playlists[0].name, "Renamed");
+
+        lib.playlists.push(Playlist {
+            id: "favorites".into(),
+            name: "Favorites".into(),
+            protected: true,
+            ..Default::default()
+        });
+        assert!(!lib.delete_playlist("favorites"));
+        assert!(lib.delete_playlist("pl1"));
+        assert_eq!(lib.playlists.len(), 1);
+
+        lib.playlists[0].videos.push(crate::model::PlaylistVideo {
+            video_id: "dQw4w9WgXcQ".into(),
+            ..Default::default()
+        });
+        assert!(lib.remove_from_playlist("favorites", "dQw4w9WgXcQ"));
+        assert!(!lib.remove_from_playlist("favorites", "dQw4w9WgXcQ"));
     }
 
     #[test]

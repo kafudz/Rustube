@@ -35,6 +35,18 @@ pub struct Chapter {
     pub end: f64,
 }
 
+/// A YouTube comment as returned by yt-dlp's comment extraction.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Comment {
+    pub author: String,
+    pub text: String,
+    #[serde(default)]
+    pub likes: Option<u64>,
+    /// Unix seconds, when provided.
+    #[serde(default)]
+    pub time: Option<i64>,
+}
+
 /// Legacy profile (`profiles.db`): a named set of subscribed channel IDs.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Profile {
