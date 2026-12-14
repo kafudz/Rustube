@@ -1,0 +1,25 @@
+[package]
+name = "freetube-native"
+version = "0.1.0"
+edition = "2021"
+description = "A native Rust YouTube client powered by yt-dlp"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/kafudz/Freetube"
+
+[[bin]]
+name = "freetube-native"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+dirs = "6.0"
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+url = "2.5"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+panic = "abort"
+strip = true

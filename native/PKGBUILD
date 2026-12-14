@@ -1,0 +1,39 @@
+# Experimental native Rust package. Build this file from a clean directory.
+pkgname=freetube-native
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Native Rust YouTube client powered by yt-dlp'
+arch=('x86_64' 'aarch64')
+url='https://github.com/kafudz/Freetube'
+license=('AGPL-3.0-or-later')
+depends=('yt-dlp' 'mpv' 'ffmpeg' 'libglvnd' 'libxkbcommon' 'wayland' 'libx11' 'libxcb')
+makedepends=('git' 'cargo')
+provides=('freetube-native')
+conflicts=('freetube-native-git')
+options=('!strip' '!debug')
+source=("git+https://github.com/kafudz/Freetube.git")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/Freetube/native"
+  cargo build --release
+}
+
+package() {
+  cd "$srcdir/Freetube"
+  install -Dm755 native/target/release/freetube-native "$pkgdir/usr/bin/freetube-native"
+  install -Dm644 _icons/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/freetube-native.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  install -d "$pkgdir/usr/share/applications"
+  cat > "$pkgdir/usr/share/applications/freetube-native.desktop" <<'DESKTOP'
+[Desktop Entry]
+Name=FreeTube Native
+Comment=A native Rust YouTube client powered by yt-dlp
+Exec=freetube-native
+Terminal=false
+Type=Application
+Icon=freetube-native
+Categories=AudioVideo;Video;Player;Network;
+DESKTOP
+}
