@@ -76,4 +76,4 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 ```
 
-(`./test.sh` at the repository root runs the same set.) CI configuration for these checks is in `../.github/workflows/native.yml`.
+(`./test.sh` at the repository root runs the same set.) CI configuration for these checks is in `../.gitlab-ci.yml`; tag pipelines additionally publish the release binary as a GitLab generic package and attach it to a GitLab Release.
