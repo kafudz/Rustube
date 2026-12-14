@@ -46,6 +46,8 @@ fmt:
   image: rust:1-bookworm
   interruptible: true
   script:
+    # rust:1-bookworm uses rustup and does not bundle rustfmt/clippy.
+    - rustup component add rustfmt
     - cd native && cargo fmt --check
 
 test:
@@ -62,6 +64,7 @@ clippy:
   interruptible: true
   script:
     - *native_deps
+    - rustup component add clippy
     - cd native && cargo clippy --all-targets -- -D warnings
 
 build:release:
