@@ -11,6 +11,7 @@ arch=('x86_64' 'aarch64')
 url='https://gitlab.com/kafudz/freetube-rs'
 license=('AGPL-3.0-or-later')
 depends=(
+  'curl'
   'ffmpeg'
   'libglvnd'
   'libx11'
@@ -27,6 +28,10 @@ depends=(
 makedepends=('cargo' 'git' 'rust')
 provides=('rustube')
 conflicts=('rustube')
+optdepends=('ttf-dejavu: DejaVu fallback font for sidebar icon glyphs')
+# Binary is already stripped by Cargo's release profile; avoid an
+# empty -debug split package for it.
+options=('!strip' '!debug')
 source=('rustube::git+https://gitlab.com/kafudz/freetube-rs.git#branch=main')
 sha256sums=('SKIP')
 
@@ -52,6 +57,16 @@ build() {
 
   # Cargo.lock is committed alongside Cargo.toml for reproducible builds.
   cargo build --release --locked --manifest-path Cargo.toml
+}
+
+check() {
+  cd "$srcdir/rustube/native"
+
+  export CARGO_HOME="$srcdir/cargo-home"
+  export CARGO_TARGET_DIR="$srcdir/cargo-target"
+  export CARGO_INCREMENTAL=0
+
+  cargo test --locked --manifest-path Cargo.toml
 }
 
 package() {

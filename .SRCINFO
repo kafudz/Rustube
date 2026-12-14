@@ -9,6 +9,7 @@ pkgbase = rustube-git
 	makedepends = cargo
 	makedepends = git
 	makedepends = rust
+	depends = curl
 	depends = ffmpeg
 	depends = libglvnd
 	depends = libx11
@@ -21,8 +22,11 @@ pkgbase = rustube-git
 	depends = mpv
 	depends = wayland
 	depends = yt-dlp
+	optdepends = ttf-dejavu: DejaVu fallback font for sidebar icon glyphs
 	provides = rustube
 	conflicts = rustube
+	options = !strip
+	options = !debug
 	source = rustube::git+https://gitlab.com/kafudz/freetube-rs.git#branch=main
 	sha256sums = SKIP
 
