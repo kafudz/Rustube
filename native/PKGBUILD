@@ -33,29 +33,47 @@ sha256sums=('SKIP')
 build() {
   cd "$srcdir/rustube/native"
 
-  # Keep Cargo's registry/cache and target output inside makepkg's build tree.
+  # Keep Cargo's registry/cache inside makepkg's build tree. The target
+  # dir is passed explicitly (not via env) so package() can always find
+  # the binary — makepkg function env persistence is not relied upon.
   export CARGO_HOME="$srcdir/cargo-home"
-  export CARGO_TARGET_DIR="$srcdir/cargo-target"
   export CARGO_INCREMENTAL=0
 
   # Cargo.lock is committed alongside Cargo.toml for reproducible builds.
-  cargo build --release --locked --manifest-path Cargo.toml
+  cargo build --release --locked --target-dir "$srcdir/cargo-target" --manifest-path Cargo.toml
 }
 
 check() {
   cd "$srcdir/rustube/native"
 
   export CARGO_HOME="$srcdir/cargo-home"
-  export CARGO_TARGET_DIR="$srcdir/cargo-target"
   export CARGO_INCREMENTAL=0
 
-  cargo test --locked --manifest-path Cargo.toml
+  cargo test --locked --target-dir "$srcdir/cargo-target" --manifest-path Cargo.toml
 }
 
 package() {
   local repo_dir="$srcdir/rustube"
   local native_dir="$repo_dir/native"
-  local binary="$srcdir/cargo-target/release/rustube"
+
+  # Resolve the built binary, tolerating both target-dir layouts. The
+  # freetube-native fallbacks cover trees built before the Rustube rename.
+  local binary=""
+  local candidate
+  for candidate in \
+    "$srcdir/cargo-target/release/rustube" \
+    "$srcdir/rustube/native/target/release/rustube" \
+    "$srcdir/cargo-target/release/freetube-native" \
+    "$srcdir/rustube/native/target/release/freetube-native"; do
+    if [[ -f "$candidate" ]]; then
+      binary="$candidate"
+      break
+    fi
+  done
+  if [[ -z "$binary" ]]; then
+    error "rustube binary not found under $srcdir/cargo-target/release or $srcdir/rustube/native/target/release"
+    return 1
+  fi
 
   install -Dm755 "$binary" "$pkgdir/usr/bin/rustube"
   install -Dm644 "$repo_dir/_icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustube.svg"

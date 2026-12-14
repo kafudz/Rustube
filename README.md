@@ -88,6 +88,8 @@ makepkg -si
 
 These install the `rustube` binary, desktop entry, and icon. They do **not** replace upstream FreeTube packages.
 
+> **Never run `makepkg` in the repository root.** makepkg uses `$startdir/src` as its build tree, which in this repository is the legacy Electron `src/` directory — building there pollutes/confuses the reference tree (and stale PKGBUILD copies pre-dating the Rustube rename will look for the old `freetube-native` binary and fail in `package()`). Always copy the PKGBUILD to a clean empty directory and build there, as shown above. If you previously built in the repo root, delete the resulting `src/cargo-target` and `src/cargo-home` directories.
+
 ### From source
 
 ```sh
