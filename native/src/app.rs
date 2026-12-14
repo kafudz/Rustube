@@ -47,6 +47,60 @@ type FeedReply = (u64, String, Result<Vec<Video>, String>);
 /// One persistent, IPC-controlled mpv process plus its playback state.
 /// The video surface is mpv's own window; transport controls and progress
 /// live in this app's player bar (see `player` module docs).
+/// Registry of every detached worker thread spawned by the UI:
+/// version probe, search, downloads, feed refresh, import, thumbnail
+/// fetches, and mpv-process reapers. Handles are reaped (joined when
+/// finished) during normal operation and joined — bounded by a deadline —
+/// in `shutdown` at app exit, so no worker is silently orphaned.
+#[derive(Default)]
+struct Workers {
+    handles: Vec<thread::JoinHandle<()>>,
+}
+
+impl Workers {
+    fn spawn<F>(&mut self, work: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        self.handles.push(thread::spawn(work));
+    }
+
+    /// Join and drop handles of finished threads; keep running ones.
+    fn reap(&mut self) {
+        let mut keep = Vec::with_capacity(self.handles.len());
+        for handle in self.handles.drain(..) {
+            if handle.is_finished() {
+                let _ = handle.join();
+            } else {
+                keep.push(handle);
+            }
+        }
+        self.handles = keep;
+    }
+
+    /// Wait (up to `timeout` total) for all registered threads to finish.
+    /// Stragglers past the deadline are detached with a warning — at app
+    /// exit the process ends regardless, and long workers (a yt-dlp call
+    /// bounded by its own 60s timeout) cannot block shutdown forever.
+    fn shutdown(&mut self, timeout: std::time::Duration) {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            self.reap();
+            if self.handles.is_empty() || std::time::Instant::now() >= deadline {
+                break;
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
+        if !self.handles.is_empty() {
+            eprintln!(
+                "rustube: {} worker thread(s) still running at shutdown; detaching",
+                self.handles.len()
+            );
+            self.handles.clear();
+        }
+    }
+}
+
 struct PlayerSession {
     handle: PlayerHandle,
     events: std::sync::mpsc::Receiver<PlayerEvent>,
@@ -347,6 +401,8 @@ pub struct RustubeApp {
     video_rect: Option<(i32, i32, u32, u32)>,
     /// Counter for unique mpv IPC socket paths.
     mpv_counter: u64,
+    /// All detached worker threads (see `Workers`).
+    workers: Workers,
     /// YouTube-style layout state.
     sidebar_collapsed: bool,
     searched: bool,
@@ -424,7 +480,8 @@ impl RustubeApp {
         let ytdlp = YtDlp::new();
         let version_probe = ytdlp.clone();
         let (version_tx, version_rx) = mpsc::channel();
-        thread::spawn(move || {
+        let mut workers = Workers::default();
+        workers.spawn(move || {
             let result = version_probe.version().map_err(|error| error.to_string());
             let _ = version_tx.send(result);
         });
@@ -469,6 +526,7 @@ impl RustubeApp {
             embed_failed: false,
             video_rect: None,
             mpv_counter: 0,
+            workers,
             sidebar_collapsed: false,
             searched: false,
             watch: None,
@@ -547,7 +605,7 @@ impl RustubeApp {
         self.search_was_url = is_url;
         let (sender, receiver) = mpsc::channel();
         let ytdlp = self.ytdlp.clone();
-        thread::spawn(move || {
+        self.workers.spawn(move || {
             // http:// goes through video_info too, which rejects it with a
             // clear message instead of treating the URL as search text.
             let result = if query.starts_with("https://") || query.starts_with("http://") {
@@ -610,7 +668,7 @@ impl RustubeApp {
         let max_height = self.settings.max_height;
         let sponsorblock = self.settings.sponsorblock;
         let url = video.display_url();
-        thread::spawn(move || {
+        self.workers.spawn(move || {
             if let Err(error) = ytdlp.download(
                 &url,
                 &destination,
@@ -639,7 +697,7 @@ impl RustubeApp {
             return;
         }
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
+        self.workers.spawn(move || {
             let _ = sender.send(importer::import().map_err(|e| e.to_string()));
         });
         self.import_receiver = Some(receiver);
@@ -672,14 +730,19 @@ impl RustubeApp {
         self.video_rect = None;
     }
 
-    /// Stop the integrated mpv session: save progress, quit mpv, reap it.
+    /// Stop the integrated mpv session: save progress, quit mpv, join its
+    /// IPC threads (bounded), and reap the process via the worker registry.
     fn stop_player(&mut self) {
         self.clear_embed();
         self.save_player_progress();
-        if let Some(mut session) = self.player.take() {
-            session.handle.quit();
-            thread::spawn(move || {
-                let _ = session.child.wait();
+        if let Some(session) = self.player.take() {
+            let PlayerSession {
+                handle, mut child, ..
+            } = session;
+            handle.quit();
+            handle.join_threads(std::time::Duration::from_secs(2));
+            self.workers.spawn(move || {
+                let _ = child.wait();
             });
         }
     }
@@ -725,6 +788,9 @@ impl RustubeApp {
             .arg("--title=Rustube");
         if self.settings.sponsorblock {
             command.arg("--sponsorblock-mark=all");
+        }
+        for arg in crate::player::caption_args(&self.settings.caption_lang) {
+            command.arg(arg);
         }
         // Embedded video surface (X11): create/reuse the child window and
         // hand it to mpv via --wid so playback renders inside our window.
@@ -787,6 +853,7 @@ impl RustubeApp {
                 self.ytdlp.executable().to_string_lossy()
             ));
         }
+        crate::ytdlp::set_pdeathsig(&mut command);
         match command.arg(&url).spawn() {
             Ok(mut child) => {
                 // Try to establish the IPC session; on failure fall back
@@ -823,7 +890,7 @@ impl RustubeApp {
                     None => {
                         // Reap mpv: dropping a `Child` without waiting leaves
                         // a zombie until this process exits, one per play.
-                        thread::spawn(move || {
+                        self.workers.spawn(move || {
                             let _ = child.wait();
                         });
                         self.status_message = format!("Opened {} in mpv", video.title);
@@ -949,7 +1016,7 @@ impl RustubeApp {
         self.feed_cancel = Some(cancel.clone());
         let (sender, receiver) = mpsc::channel();
         let ytdlp = self.ytdlp.clone();
-        thread::spawn(move || {
+        self.workers.spawn(move || {
             for channel_id in channel_ids {
                 if cancel.load(Ordering::Relaxed) {
                     break;
@@ -965,6 +1032,7 @@ impl RustubeApp {
     }
 
     fn receive_background_events(&mut self, ctx: &egui::Context) {
+        self.workers.reap();
         self.receive_thumbnails(ctx);
         // `.as_ref().map(...)` materialises the result as an owned value
         // first, so the arms below may assign `self.*_receiver = None`.
@@ -1170,9 +1238,13 @@ impl RustubeApp {
             if disconnected {
                 self.clear_embed();
                 self.save_player_progress();
-                if let Some(mut session) = self.player.take() {
-                    thread::spawn(move || {
-                        let _ = session.child.wait();
+                if let Some(session) = self.player.take() {
+                    let PlayerSession {
+                        handle, mut child, ..
+                    } = session;
+                    handle.join_threads(std::time::Duration::from_secs(2));
+                    self.workers.spawn(move || {
+                        let _ = child.wait();
                     });
                 }
                 self.status_message = "Playback ended".to_owned();
@@ -1286,7 +1358,7 @@ impl RustubeApp {
             let repaint_ctx = ctx.clone();
             let video_id = video_id.clone();
             let url = url.clone();
-            thread::spawn(move || {
+            self.workers.spawn(move || {
                 let result = std::process::Command::new("curl")
                     .args([
                         "-fsSL",
@@ -2042,6 +2114,7 @@ impl RustubeApp {
         let mut share = false;
         let mut toggle_subscribe = false;
         let mut open_id: Option<String> = None;
+        let mut caption_pick: Option<String> = None;
 
         if ui.small_button("← Back").clicked() {
             back = true;
@@ -2234,13 +2307,37 @@ impl RustubeApp {
                             }
                             if !current.caption_languages.is_empty() {
                                 ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Captions:")
+                                            .size(12.0)
+                                            .color(Color32::from_rgb(220, 220, 220)),
+                                    );
+                                    for lang in &current.caption_languages {
+                                        let selected = self.settings.caption_lang == *lang;
+                                        let btn = egui::Button::new(
+                                            RichText::new(lang.as_str()).size(11.0),
+                                        )
+                                        .fill(if selected {
+                                            Color32::from_rgb(241, 241, 241)
+                                        } else {
+                                            Color32::from_rgb(56, 56, 56)
+                                        })
+                                        .corner_radius(egui::CornerRadius::same(8));
+                                        if ui.add(btn).clicked() {
+                                            caption_pick = Some(lang.clone());
+                                        }
+                                    }
+                                    if !self.settings.caption_lang.is_empty()
+                                        && ui.small_button("Auto").clicked()
+                                    {
+                                        caption_pick = Some(String::new());
+                                    }
+                                });
                                 ui.label(
-                                    RichText::new(format!(
-                                        "Captions: {}",
-                                        current.caption_languages.join(", ")
-                                    ))
-                                    .size(12.0)
-                                    .color(Color32::from_rgb(220, 220, 220)),
+                                    RichText::new("Applies on next Play (mpv --sub-lang).")
+                                        .size(10.0)
+                                        .color(Color32::from_rgb(160, 160, 160)),
                                 );
                             }
                             ui.label(
@@ -2328,6 +2425,19 @@ impl RustubeApp {
         });
 
         self.video_rect = captured_rect;
+        if let Some(lang) = caption_pick {
+            self.settings.caption_lang = lang;
+            match storage::save_settings(&self.settings) {
+                Ok(()) => {
+                    self.status_message = if self.settings.caption_lang.is_empty() {
+                        "Caption preference cleared".to_owned()
+                    } else {
+                        format!("Caption language: {}", self.settings.caption_lang)
+                    };
+                }
+                Err(error) => self.error_message = Some(error.to_string()),
+            }
+        }
         if back {
             self.current_tab = Tab::Search;
         }
@@ -2709,6 +2819,26 @@ impl RustubeApp {
 }
 
 impl eframe::App for RustubeApp {
+    /// Central worker shutdown: signal cancellation to downloads and the
+    /// feed refresh, quit+join the mpv IPC threads via `stop_player`, then
+    /// join every registered worker (search, version, import, thumbnails,
+    /// reapers) with a bounded deadline. Anything still running past the
+    /// deadline is detached — process exit reaps it — rather than hanging
+    /// shutdown (a single yt-dlp call can legitimately take up to its 60s
+    /// internal timeout).
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        for task in &self.downloads {
+            if !task.finished {
+                task.cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        if let Some(cancel) = &self.feed_cancel {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.stop_player();
+        self.workers.shutdown(std::time::Duration::from_secs(5));
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive_background_events(ctx);
         // Esc cancels an in-flight search. The worker thread keeps running

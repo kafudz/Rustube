@@ -61,7 +61,7 @@ Rustube is a staged rewrite and is **not yet at feature parity** with upstream F
 | Family-friendly filter | ❌ |
 | Distraction-free settings | ❌ |
 | Channel posts / comments | ❌ |
-| Captions | ◐ tracks listed; rendering is mpv's |
+| Captions | ◐ tracks listed + selectable preference; rendering is mpv's |
 | Integrated player with watch progress | ✅ controls + progress; video embedded in-window on X11 |
 
 See [`native/MIGRATION_STATUS.md`](native/MIGRATION_STATUS.md) for the component map, the mpv player decision, and the remaining porting sequence.

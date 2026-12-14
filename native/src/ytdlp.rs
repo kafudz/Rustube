@@ -152,6 +152,30 @@ fn entries_to_videos(entries: Vec<Option<VideoDump>>) -> Vec<Video> {
         .collect()
 }
 
+/// Ask the kernel to kill the child when the spawning thread dies
+/// (Linux `PR_SET_PDEATHSIG`). Covers SIGKILL of rustube, where `on_exit`
+/// never runs and yt-dlp/mpv would otherwise be orphaned. No-op elsewhere.
+pub fn set_pdeathsig(cmd: &mut std::process::Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt as _;
+        // SAFETY: the closure only calls async-signal-safe `prctl` between
+        // fork and exec, as pre_exec requires.
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = cmd;
+    }
+}
+
 struct CapturedOutput {
     status_success: bool,
     stdout: Vec<u8>,
@@ -187,7 +211,9 @@ impl YtDlp {
     /// Reader threads drain both pipes concurrently: polling `try_wait`
     /// without reading would deadlock once the child fills a pipe buffer.
     fn run_capture(&self, args: &[String], timeout: Duration) -> Result<CapturedOutput> {
-        let mut child = Command::new(&self.executable)
+        let mut command = Command::new(&self.executable);
+        set_pdeathsig(&mut command);
+        let mut child = command
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -421,7 +447,9 @@ impl YtDlp {
             .with_context(|| format!("could not create {}", destination.display()))?;
 
         let format = format_selector(options.max_height);
-        let mut child = Command::new(&self.executable)
+        let mut download_command = Command::new(&self.executable);
+        set_pdeathsig(&mut download_command);
+        let mut child = download_command
             .args([
                 "--ignore-config",
                 "--newline",

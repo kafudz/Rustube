@@ -22,6 +22,8 @@ pub struct Settings {
     /// Legacy profile ID selected for the subscriptions view (`allChannels`
     /// is the legacy "All Channels" profile).
     pub active_profile: String,
+    /// Preferred caption language passed to mpv (`--sub-lang`); empty = mpv default.
+    pub caption_lang: String,
 }
 
 fn default_max_height() -> u32 {
@@ -36,6 +38,7 @@ impl Default for Settings {
             max_height: default_max_height(),
             sponsorblock: false,
             active_profile: "allChannels".to_owned(),
+            caption_lang: String::new(),
         }
     }
 }
@@ -466,6 +469,7 @@ mod tests {
         assert_eq!(settings.max_height, default_max_height());
         assert!(!settings.sponsorblock);
         assert_eq!(settings.active_profile, "allChannels");
+        assert_eq!(settings.caption_lang, "");
         // schema_version comes from `#[serde(default)]` on the struct, i.e. 0
         // for a pre-versioning file — acceptable sentinel for "legacy".
     }

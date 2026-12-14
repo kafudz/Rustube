@@ -37,13 +37,41 @@ pub enum PlayerEvent {
 
 /// Handle used by the UI thread. Dropping it closes the command channel,
 /// which ends the writer thread; the reader ends when mpv closes the socket.
+/// `join_threads` (used at shutdown) waits — bounded — for both to finish.
 pub struct PlayerHandle {
-    commands: Sender<String>,
+    commands: Option<Sender<String>>,
+    reader: Option<thread::JoinHandle<()>>,
+    writer: Option<thread::JoinHandle<()>>,
 }
 
 impl PlayerHandle {
     fn send(&self, line: String) {
-        let _ = self.commands.send(line);
+        if let Some(sender) = &self.commands {
+            let _ = sender.send(line);
+        }
+    }
+
+    /// Close the command channel and join reader/writer threads, waiting
+    /// at most `timeout` in total. Threads still running after the deadline
+    /// are detached (process exit reaps them).
+    pub fn join_threads(mut self, timeout: std::time::Duration) {
+        self.commands = None;
+        let deadline = std::time::Instant::now() + timeout;
+        for handle in [self.reader.take(), self.writer.take()]
+            .into_iter()
+            .flatten()
+        {
+            loop {
+                if handle.is_finished() {
+                    let _ = handle.join();
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    break;
+                }
+                thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
     }
 
     pub fn loadfile(&self, url: &str) {
@@ -126,7 +154,7 @@ pub fn connect(
     let (event_tx, event_rx) = mpsc::channel::<PlayerEvent>();
 
     // Writer thread: owns the write half, drains the command channel.
-    thread::spawn(move || {
+    let writer = thread::spawn(move || {
         let mut writer = writer_stream;
         for line in cmd_rx {
             if writer.write_all(line.as_bytes()).is_err() || writer.write_all(b"\n").is_err() {
@@ -138,7 +166,7 @@ pub fn connect(
 
     // Reader thread: owns the read half, forwards parsed events.
     let reader_tx = event_tx.clone();
-    thread::spawn(move || {
+    let reader = thread::spawn(move || {
         let mut reader = BufReader::new(stream);
         let mut line = String::new();
         loop {
@@ -158,7 +186,11 @@ pub fn connect(
         let _ = reader_tx.send(PlayerEvent::Disconnected);
     });
 
-    let handle = PlayerHandle { commands: cmd_tx };
+    let handle = PlayerHandle {
+        commands: Some(cmd_tx),
+        reader: Some(reader),
+        writer: Some(writer),
+    };
     handle.loadfile(initial_url);
     for (id, name) in [
         (1, "time-pos"),
@@ -281,6 +313,17 @@ impl X11Embed {
     }
 }
 
+/// mpv subtitle language preference arg (`--sub-lang=<lang>`), empty when
+/// no preference is set (mpv then picks its default track).
+pub fn caption_args(lang: &str) -> Vec<String> {
+    let lang = lang.trim();
+    if lang.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!("--sub-lang={lang}")]
+    }
+}
+
 /// Format seconds as `m:ss` or `h:mm:ss` for the player bar.
 pub fn format_time(seconds: f64) -> String {
     if !seconds.is_finite() || seconds < 0.0 {
@@ -312,6 +355,14 @@ mod tests {
         assert!(parse_event_line(r#"{"event":"end-file","reason":"quit"}"#).is_none());
         assert!(parse_event_line(r#"{"request_id":0,"error":"success"}"#).is_none());
         assert!(parse_event_line("not json").is_none());
+    }
+
+    #[test]
+    fn caption_args_empty_unless_language_set() {
+        assert!(caption_args("").is_empty());
+        assert!(caption_args("  ").is_empty());
+        assert_eq!(caption_args("en"), ["--sub-lang=en"]);
+        assert_eq!(caption_args(" de "), ["--sub-lang=de"]);
     }
 
     #[test]
