@@ -91,7 +91,9 @@ fn str_field<'a>(doc: &'a Value, key: &str) -> &'a str {
 /// on Linux (`~/.config/FreeTube`), macOS
 /// (`~/Library/Application Support/FreeTube`) and Windows (`%APPDATA%\FreeTube`).
 pub fn legacy_user_data_dir() -> PathBuf {
-    if let Some(override_path) = std::env::var_os("FREETUBE_LEGACY_USER_DATA") {
+    if let Some(override_path) = std::env::var_os("RUSTUBE_LEGACY_USER_DATA")
+        .or_else(|| std::env::var_os("FREETUBE_LEGACY_USER_DATA"))
+    {
         return PathBuf::from(override_path);
     }
     dirs::config_dir()

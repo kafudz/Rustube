@@ -158,11 +158,30 @@ fn draw_avatar(ui: &mut egui::Ui, name: &str, size: f32) {
     painter.galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
 }
 
+/// Cover-crop UVs: centre-crop the source so it fills `dst` without
+/// distortion (hqdefault thumbs are 4:3, cards are 16:9).
+fn cover_uv(src_size: egui::Vec2, dst: egui::Rect) -> egui::Rect {
+    if src_size.x <= 0.0 || src_size.y <= 0.0 || dst.height() <= 0.0 {
+        return egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    }
+    let src_aspect = src_size.x / src_size.y;
+    let dst_aspect = dst.width() / dst.height();
+    if src_aspect > dst_aspect {
+        let keep_w = dst_aspect / src_aspect;
+        let x0 = (1.0 - keep_w) / 2.0;
+        egui::Rect::from_min_max(egui::pos2(x0, 0.0), egui::pos2(x0 + keep_w, 1.0))
+    } else {
+        let keep_h = src_aspect / dst_aspect;
+        let y0 = (1.0 - keep_h) / 2.0;
+        egui::Rect::from_min_max(egui::pos2(0.0, y0), egui::pos2(1.0, y0 + keep_h))
+    }
+}
+
 /// Thumbnail-only rendering (16:9, duration badge). Returns clicked.
 fn draw_thumbnail(
     ui: &mut egui::Ui,
     video: &Video,
-    texture: Option<&egui::TextureHandle>,
+    texture: Option<(&egui::TextureHandle, egui::Vec2)>,
     width: f32,
 ) -> bool {
     let mut clicked = false;
@@ -179,13 +198,8 @@ fn draw_thumbnail(
         Color32::from_rgb(31, 31, 31),
     );
     match texture {
-        Some(texture) => {
-            painter.image(
-                texture.id(),
-                rect.shrink(0.0),
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
+        Some((texture, size)) => {
+            painter.image(texture.id(), rect, cover_uv(size, rect), Color32::WHITE);
         }
         None => {
             let galley = painter.layout_no_wrap(
@@ -231,7 +245,7 @@ fn draw_thumbnail(
 fn draw_video_card(
     ui: &mut egui::Ui,
     video: &Video,
-    texture: Option<&egui::TextureHandle>,
+    texture: Option<(&egui::TextureHandle, egui::Vec2)>,
     width: f32,
 ) -> bool {
     let mut clicked = false;
@@ -278,7 +292,7 @@ fn draw_video_card(
     clicked
 }
 
-pub struct FreeTubeApp {
+pub struct RustubeApp {
     ytdlp: YtDlp,
     yt_dlp_version: Option<String>,
     query: String,
@@ -332,14 +346,14 @@ pub struct FreeTubeApp {
     watch: Option<Video>,
     watch_queue: Vec<Video>,
     /// Decoded thumbnail textures by video ID.
-    thumbnails: std::collections::HashMap<String, egui::TextureHandle>,
+    thumbnails: std::collections::HashMap<String, (egui::TextureHandle, egui::Vec2)>,
     thumb_loading: std::collections::HashSet<String>,
     thumb_failed: std::collections::HashSet<String>,
     thumb_sender: Sender<(String, Result<Vec<u8>, String>)>,
     thumb_receiver: Receiver<(String, Result<Vec<u8>, String>)>,
 }
 
-impl FreeTubeApp {
+impl RustubeApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         // Compact, low-contrast dark theme: dense spacing, small radii,
         // thin scrollbars, one restrained red accent used sparingly.
@@ -494,7 +508,7 @@ impl FreeTubeApp {
         );
         self.library.history.truncate(500);
         if let Err(error) = storage::save_library(&self.library) {
-            eprintln!("freetube-native: could not persist history: {error}");
+            eprintln!("rustube: could not persist history: {error}");
         }
     }
 
@@ -680,7 +694,7 @@ impl FreeTubeApp {
                 "--ytdl-format={}",
                 format_selector(self.settings.max_height)
             ))
-            .arg("--title=FreeTube Native");
+            .arg("--title=Rustube");
         if self.settings.sponsorblock {
             command.arg("--sponsorblock-mark=all");
         }
@@ -689,7 +703,7 @@ impl FreeTubeApp {
         let ipc_path = {
             self.mpv_counter = self.mpv_counter.wrapping_add(1);
             let path = std::env::temp_dir().join(format!(
-                "freetube-mpv-{}-{}.sock",
+                "rustube-mpv-{}-{}.sock",
                 std::process::id(),
                 self.mpv_counter
             ));
@@ -714,15 +728,18 @@ impl FreeTubeApp {
             Ok(mut child) => {
                 // Try to establish the IPC session; on failure fall back
                 // to the old fire-and-forget external launch (reaped).
-                let session = ipc_path.as_deref().and_then(|path| {
-                    match crate::player::connect(path, &url) {
-                        Ok((handle, events)) => Some((handle, events)),
-                        Err(error) => {
-                            eprintln!("freetube-native: mpv IPC unavailable ({error}); external playback only");
-                            None
-                        }
-                    }
-                });
+                let session =
+                    ipc_path
+                        .as_deref()
+                        .and_then(|path| match crate::player::connect(path, &url) {
+                            Ok((handle, events)) => Some((handle, events)),
+                            Err(error) => {
+                                eprintln!(
+                                "rustube: mpv IPC unavailable ({error}); external playback only"
+                            );
+                                None
+                            }
+                        });
                 match session {
                     Some((handle, events)) => {
                         self.player = Some(PlayerSession {
@@ -762,7 +779,7 @@ impl FreeTubeApp {
 
     fn save_library_best_effort(&mut self) {
         if let Err(error) = storage::save_library(&self.library) {
-            eprintln!("freetube-native: could not persist library: {error}");
+            eprintln!("rustube: could not persist library: {error}");
         }
     }
 
@@ -976,7 +993,7 @@ impl FreeTubeApp {
                     match storage::save_settings(&self.settings) {
                         Ok(()) => {}
                         Err(error) => {
-                            eprintln!("freetube-native: could not save imported settings: {error}")
+                            eprintln!("rustube: could not save imported settings: {error}")
                         }
                     }
                     let stats = self.library.merge_import(data);
@@ -1128,7 +1145,7 @@ impl FreeTubeApp {
                     }
                     Err(error) => {
                         self.feed_failed += 1;
-                        eprintln!("freetube-native: feed fetch for {channel_id} failed: {error}");
+                        eprintln!("rustube: feed fetch for {channel_id} failed: {error}");
                     }
                 }
             }
@@ -1237,24 +1254,26 @@ impl FreeTubeApp {
             self.thumb_loading.remove(&video_id);
             arrived = true;
             match result {
-                Ok(bytes) => {
-                    match decode_thumbnail(&bytes) {
-                        Some(image) => {
-                            let texture = ctx.load_texture(
-                                format!("thumb-{video_id}"),
-                                image,
-                                egui::TextureOptions::LINEAR,
-                            );
-                            self.thumbnails.insert(video_id, texture);
-                        }
-                        None => {
-                            eprintln!("freetube-native: thumbnail decode failed for {video_id} ({} bytes)", bytes.len());
-                            self.thumb_failed.insert(video_id);
-                        }
+                Ok(bytes) => match decode_thumbnail(&bytes) {
+                    Some(image) => {
+                        let size = egui::Vec2::new(image.size[0] as f32, image.size[1] as f32);
+                        let texture = ctx.load_texture(
+                            format!("thumb-{video_id}"),
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        self.thumbnails.insert(video_id, (texture, size));
                     }
-                }
+                    None => {
+                        eprintln!(
+                            "rustube: thumbnail decode failed for {video_id} ({} bytes)",
+                            bytes.len()
+                        );
+                        self.thumb_failed.insert(video_id);
+                    }
+                },
                 Err(error) => {
-                    eprintln!("freetube-native: thumbnail fetch failed for {video_id}: {error}");
+                    eprintln!("rustube: thumbnail fetch failed for {video_id}: {error}");
                     self.thumb_failed.insert(video_id);
                 }
             }
@@ -1386,15 +1405,10 @@ impl FreeTubeApp {
                             ui.label(RichText::new("▶").color(Color32::WHITE).size(11.0).strong());
                         });
                     ui.label(
-                        RichText::new("FreeTube")
+                        RichText::new("Rustube")
                             .size(17.0)
                             .strong()
                             .color(Color32::from_rgb(241, 241, 241)),
-                    );
-                    ui.label(
-                        RichText::new("Native")
-                            .size(10.0)
-                            .color(Color32::from_gray(140)),
                     );
 
                     // Centered pill search (YouTube-style): input + attached button.
@@ -1596,7 +1610,7 @@ impl FreeTubeApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for video in chunk {
-                    let texture = self.thumbnails.get(&video.id);
+                    let texture = self.thumbnails.get(&video.id).map(|(h, s)| (h, *s));
                     if draw_video_card(ui, video, texture, card_w) {
                         clicked = Some(video.clone());
                     }
@@ -1783,8 +1797,12 @@ impl FreeTubeApp {
                     if row_w < 680.0 {
                         // Narrow window: stack thumbnail over text (YouTube mobile style).
                         ui.vertical(|ui| {
-                            let clicked =
-                                draw_thumbnail(ui, video, self.thumbnails.get(&video.id), row_w);
+                            let clicked = draw_thumbnail(
+                                ui,
+                                video,
+                                self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
+                                row_w,
+                            );
                             if clicked {
                                 open_index = Some(index);
                             }
@@ -1802,8 +1820,12 @@ impl FreeTubeApp {
                     } else {
                         ui.horizontal(|ui| {
                             let thumb_w = (ui.available_width() * 0.38).clamp(240.0, 360.0);
-                            let clicked =
-                                draw_thumbnail(ui, video, self.thumbnails.get(&video.id), thumb_w);
+                            let clicked = draw_thumbnail(
+                                ui,
+                                video,
+                                self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
+                                thumb_w,
+                            );
                             if clicked {
                                 open_index = Some(index);
                             }
@@ -1982,14 +2004,11 @@ impl FreeTubeApp {
                         Color32::from_rgb(31, 31, 31),
                     );
                     match self.thumbnails.get(&current.id) {
-                        Some(texture) => {
+                        Some((texture, size)) => {
                             painter.image(
                                 texture.id(),
                                 rect,
-                                egui::Rect::from_min_max(
-                                    egui::pos2(0.0, 0.0),
-                                    egui::pos2(1.0, 1.0),
-                                ),
+                                cover_uv(*size, rect),
                                 Color32::WHITE,
                             );
                         }
@@ -2175,7 +2194,7 @@ impl FreeTubeApp {
                                     let clicked = draw_thumbnail(
                                         ui,
                                         video,
-                                        self.thumbnails.get(&video.id),
+                                        self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
                                         168.0,
                                     );
                                     if clicked {
@@ -2614,7 +2633,7 @@ impl FreeTubeApp {
     }
 }
 
-impl eframe::App for FreeTubeApp {
+impl eframe::App for RustubeApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive_background_events(ctx);
         // Esc cancels an in-flight search. The worker thread keeps running
@@ -2721,6 +2740,26 @@ mod tests {
         let decoded = decode_thumbnail(&png).expect("png should decode");
         assert_eq!(decoded.size, [2, 2]);
         assert!(decode_thumbnail(b"not an image").is_none());
+    }
+
+    #[test]
+    fn cover_uv_crops_4_3_into_16_9() {
+        use eframe::egui;
+        use super::cover_uv;
+        // 480x360 (4:3) into 16:9: keep full width, crop height to 9/16 of aspect.
+        let uv = cover_uv(
+            egui::Vec2::new(480.0, 360.0),
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::Vec2::new(160.0, 90.0)),
+        );
+        assert!((uv.width() - 1.0).abs() < 1e-4);
+        assert!((uv.height() - 0.75).abs() < 1e-4);
+        assert!((uv.top() - 0.125).abs() < 1e-4);
+        // Already 16:9: no crop.
+        let uv2 = cover_uv(
+            egui::Vec2::new(1280.0, 720.0),
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::Vec2::new(160.0, 90.0)),
+        );
+        assert!((uv2.width() - 1.0).abs() < 1e-4 && (uv2.height() - 1.0).abs() < 1e-4);
     }
 
     #[test]

@@ -77,13 +77,13 @@ build:release:
     - *native_deps
     - cd native && cargo build --release --locked
   artifacts:
-    name: "freetube-native-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA"
+    name: "rustube-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHORT_SHA"
     paths:
-      - native/target/release/freetube-native
+      - native/target/release/rustube
     expire_in: 1 week
 
 # Upload the tagged binary to the generic package registry:
-#   $CI_API_V4_URL/projects/:id/packages/generic/freetube-native/<tag>/freetube-native-linux-x86_64
+#   $CI_API_V4_URL/projects/:id/packages/generic/rustube/<tag>/rustube-linux-x86_64
 publish:package:
   stage: release
   image: curlimages/curl:latest
@@ -96,8 +96,8 @@ publish:package:
     - |
       curl --fail-with-body \
         --header "JOB-TOKEN: $CI_JOB_TOKEN" \
-        --upload-file native/target/release/freetube-native \
-        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/freetube-native/$CI_COMMIT_TAG/freetube-native-linux-x86_64"
+        --upload-file native/target/release/rustube \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/rustube/$CI_COMMIT_TAG/rustube-linux-x86_64"
 
 release:
   stage: release
@@ -110,9 +110,9 @@ release:
     - if: $CI_COMMIT_TAG
   script:
     - |
-      PACKAGE_URL="$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/freetube-native/$CI_COMMIT_TAG/freetube-native-linux-x86_64"
+      PACKAGE_URL="$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/rustube/$CI_COMMIT_TAG/rustube-linux-x86_64"
       release-cli create \
-        --name "FreeTube Native $CI_COMMIT_TAG" \
+        --name "Rustube $CI_COMMIT_TAG" \
         --tag-name "$CI_COMMIT_TAG" \
-        --description "Native Rust YouTube client powered by yt-dlp (playback via mpv). Linux x86_64 binary: freetube-native-linux-x86_64. Requires yt-dlp and mpv at runtime; ffmpeg recommended for merging streams." \
-        --assets-link "{\"name\":\"freetube-native-linux-x86_64\",\"url\":\"$PACKAGE_URL\"}"
+        --description "Rustube: native Rust YouTube client powered by yt-dlp (playback via mpv). Linux x86_64 binary: rustube-linux-x86_64. Requires yt-dlp and mpv at runtime; ffmpeg recommended for merging streams." \
+        --assets-link "{\"name\":\"rustube-linux-x86_64\",\"url\":\"$PACKAGE_URL\"}"

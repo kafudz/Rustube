@@ -1,11 +1,12 @@
-# Maintainer: FreeTube Native contributors
-# VCS package for the experimental Rust implementation.
-# The legacy Electron package remains available as `freetube`.
+# Maintainer: Rustube contributors
+# VCS package for Rustube, the native Rust implementation.
+# (The legacy Electron FreeTube app in src/ is the upstream reference
+# implementation and is not packaged by this file.)
 
-pkgname=freetube-native-git
+pkgname=rustube-git
 pkgver=0.1.0.r0.g0000000
 pkgrel=1
-pkgdesc='Experimental native Rust YouTube client powered by yt-dlp and mpv'
+pkgdesc='Native Rust YouTube client powered by yt-dlp and mpv'
 arch=('x86_64' 'aarch64')
 url='https://gitlab.com/kafudz/freetube-rs'
 license=('AGPL-3.0-or-later')
@@ -24,13 +25,13 @@ depends=(
   'yt-dlp'
 )
 makedepends=('cargo' 'git' 'rust')
-provides=('freetube-native')
-conflicts=('freetube-native')
-source=('freetube-rs::git+https://gitlab.com/kafudz/freetube-rs.git#branch=main')
+provides=('rustube')
+conflicts=('rustube')
+source=('rustube::git+https://gitlab.com/kafudz/freetube-rs.git#branch=main')
 sha256sums=('SKIP')
 
 pkgver() {
-  cd "$srcdir/freetube-rs"
+  cd "$srcdir/rustube"
 
   local cargo_version revision commit
   cargo_version="$(awk -F '"' '/^[[:space:]]*version[[:space:]]*=/ { print $2; exit }' native/Cargo.toml)"
@@ -42,7 +43,7 @@ pkgver() {
 }
 
 build() {
-  cd "$srcdir/freetube-rs/native"
+  cd "$srcdir/rustube/native"
 
   # Keep Cargo's registry/cache and target output inside makepkg's build tree.
   export CARGO_HOME="$srcdir/cargo-home"
@@ -54,18 +55,18 @@ build() {
 }
 
 package() {
-  local repo_dir="$srcdir/freetube-rs"
+  local repo_dir="$srcdir/rustube"
   local native_dir="$repo_dir/native"
-  local binary="$srcdir/cargo-target/release/freetube-native"
+  local binary="$srcdir/cargo-target/release/rustube"
 
   install -Dm755 "$binary" \
-    "$pkgdir/usr/bin/freetube-native"
+    "$pkgdir/usr/bin/rustube"
 
   install -Dm644 "$repo_dir/_icons/icon.svg" \
-    "$pkgdir/usr/share/icons/hicolor/scalable/apps/freetube-native.svg"
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustube.svg"
 
-  install -Dm644 "$native_dir/freetube-native.desktop" \
-    "$pkgdir/usr/share/applications/freetube-native.desktop"
+  install -Dm644 "$native_dir/rustube.desktop" \
+    "$pkgdir/usr/share/applications/rustube.desktop"
 
   install -Dm644 "$repo_dir/LICENSE" \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

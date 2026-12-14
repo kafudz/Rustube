@@ -728,19 +728,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "freetube-native"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "dirs",
- "eframe",
- "image",
- "serde",
- "serde_json",
- "url",
-]
-
-[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2017,6 +2004,19 @@ dependencies = [
  "libc",
  "linux-raw-sys 0.12.1",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rustube"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "eframe",
+ "image",
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

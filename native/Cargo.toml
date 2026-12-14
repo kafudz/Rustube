@@ -1,13 +1,13 @@
 [package]
-name = "freetube-native"
+name = "rustube"
 version = "0.1.0"
 edition = "2021"
-description = "A native Rust YouTube client powered by yt-dlp"
+description = "Rustube: a native Rust YouTube client powered by yt-dlp"
 license = "AGPL-3.0-or-later"
 repository = "https://gitlab.com/kafudz/freetube-rs"
 
 [[bin]]
-name = "freetube-native"
+name = "rustube"
 path = "src/main.rs"
 
 [dependencies]

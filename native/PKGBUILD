@@ -1,5 +1,5 @@
-# Experimental native Rust package. Build this file from a clean directory.
-pkgname=freetube-native
+# Rustube release package. Build this file from a clean directory.
+pkgname=rustube
 pkgver=0.1.0
 pkgrel=1
 pkgdesc='Native Rust YouTube client powered by yt-dlp'
@@ -21,14 +21,14 @@ depends=(
   'yt-dlp'
 )
 makedepends=('cargo' 'git' 'rust')
-provides=('freetube-native')
-conflicts=('freetube-native-git')
+provides=('rustube-git')
+conflicts=('rustube-git')
 options=('!strip' '!debug')
-source=("freetube-rs::git+https://gitlab.com/kafudz/freetube-rs.git#tag=v${pkgver}")
+source=("rustube::git+https://gitlab.com/kafudz/freetube-rs.git#tag=v${pkgver}")
 sha256sums=('SKIP')
 
 build() {
-  cd "$srcdir/freetube-rs/native"
+  cd "$srcdir/rustube/native"
 
   # Keep Cargo's registry/cache and target output inside makepkg's build tree.
   export CARGO_HOME="$srcdir/cargo-home"
@@ -40,14 +40,14 @@ build() {
 }
 
 package() {
-  local repo_dir="$srcdir/freetube-rs"
+  local repo_dir="$srcdir/rustube"
   local native_dir="$repo_dir/native"
-  local binary="$srcdir/cargo-target/release/freetube-native"
+  local binary="$srcdir/cargo-target/release/rustube"
 
-  install -Dm755 "$binary" "$pkgdir/usr/bin/freetube-native"
-  install -Dm644 "$repo_dir/_icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/freetube-native.svg"
+  install -Dm755 "$binary" "$pkgdir/usr/bin/rustube"
+  install -Dm644 "$repo_dir/_icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustube.svg"
   install -Dm644 "$repo_dir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$native_dir/freetube-native.desktop" "$pkgdir/usr/share/applications/freetube-native.desktop"
+  install -Dm644 "$native_dir/rustube.desktop" "$pkgdir/usr/share/applications/rustube.desktop"
   install -Dm644 "$native_dir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$native_dir/MIGRATION_STATUS.md" "$pkgdir/usr/share/doc/$pkgname/MIGRATION_STATUS.md"
 }

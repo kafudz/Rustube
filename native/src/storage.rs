@@ -54,6 +54,15 @@ fn default_download_dir() -> String {
 fn config_subdir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
+        .join("rustube")
+}
+
+/// Pre-rename config dir (`freetube-native`, ≤0.1.0). Read as a fallback
+/// so existing users keep their settings/library after the rename;
+/// writes always go to the new location.
+fn legacy_config_subdir() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
         .join("freetube-native")
 }
 
@@ -61,8 +70,28 @@ fn settings_path() -> PathBuf {
     config_subdir().join("settings.json")
 }
 
+fn existing_settings_path() -> PathBuf {
+    let current = settings_path();
+    let legacy = legacy_config_subdir().join("settings.json");
+    if current.exists() || !legacy.exists() {
+        current
+    } else {
+        legacy
+    }
+}
+
 pub fn library_path() -> PathBuf {
     config_subdir().join("library.json")
+}
+
+fn existing_library_path() -> PathBuf {
+    let current = library_path();
+    let legacy = legacy_config_subdir().join("library.json");
+    if current.exists() || !legacy.exists() {
+        current
+    } else {
+        legacy
+    }
 }
 
 /// Native replacement for the legacy NeDB stores. Schema v1 held only
@@ -330,7 +359,7 @@ mod library_tests {
 }
 
 pub fn load_library() -> LibraryState {
-    load_json_or_default(&library_path())
+    load_json_or_default(&existing_library_path())
 }
 
 pub fn save_library(library: &LibraryState) -> Result<()> {
@@ -338,7 +367,7 @@ pub fn save_library(library: &LibraryState) -> Result<()> {
 }
 
 pub fn load_settings() -> Settings {
-    let path = settings_path();
+    let path = existing_settings_path();
     let Ok(contents) = fs::read(&path) else {
         return Settings::default();
     };
@@ -350,10 +379,10 @@ pub fn load_settings() -> Settings {
             // pane yet).
             let backup = path.with_extension("json.corrupt.bak");
             if let Err(e) = fs::copy(&path, &backup) {
-                eprintln!("freetube-native: corrupt settings ({error}); backup copy failed: {e}");
+                eprintln!("rustube: corrupt settings ({error}); backup copy failed: {e}");
             } else {
                 eprintln!(
-                    "freetube-native: corrupt settings ({error}); backed up to {} and using defaults",
+                    "rustube: corrupt settings ({error}); backed up to {} and using defaults",
                     backup.display()
                 );
             }
@@ -375,7 +404,7 @@ where
     };
     serde_json::from_slice(&contents).unwrap_or_else(|error| {
         eprintln!(
-            "freetube-native: corrupt {} ({error}); using empty state",
+            "rustube: corrupt {} ({error}); using empty state",
             path.display()
         );
         T::default()

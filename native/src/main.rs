@@ -12,9 +12,9 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "FreeTube Native",
+        "Rustube",
         options,
-        Box::new(|creation_context| Ok(Box::new(app::FreeTubeApp::new(creation_context)))),
+        Box::new(|creation_context| Ok(Box::new(app::RustubeApp::new(creation_context)))),
     )
 }
 
@@ -22,5 +22,5 @@ fn egui_viewport() -> eframe::egui::ViewportBuilder {
     eframe::egui::ViewportBuilder::default()
         .with_inner_size([1120.0, 760.0])
         .with_min_inner_size([760.0, 520.0])
-        .with_title("FreeTube Native")
+        .with_title("Rustube")
 }

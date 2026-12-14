@@ -1,8 +1,8 @@
 [Desktop Entry]
-Name=FreeTube Native
+Name=Rustube
 Comment=A native Rust YouTube client powered by yt-dlp
-Exec=freetube-native
+Exec=rustube
 Terminal=false
 Type=Application
-Icon=freetube-native
+Icon=rustube
 Categories=AudioVideo;Video;Player;Network;

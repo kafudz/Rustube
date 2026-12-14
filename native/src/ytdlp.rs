@@ -160,7 +160,9 @@ struct CapturedOutput {
 
 impl YtDlp {
     pub fn new() -> Self {
-        let executable = std::env::var_os("FREETUBE_YT_DLP_PATH")
+        // RUSTUBE_YT_DLP_PATH preferred; FREETUBE_YT_DLP_PATH (pre-rename) still honoured.
+        let executable = std::env::var_os("RUSTUBE_YT_DLP_PATH")
+            .or_else(|| std::env::var_os("FREETUBE_YT_DLP_PATH"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("yt-dlp"));
         Self { executable }

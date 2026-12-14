@@ -1,4 +1,4 @@
-pkgbase = freetube-native
+pkgbase = rustube
 	pkgdesc = Native Rust YouTube client powered by yt-dlp
 	pkgver = 0.1.0
 	pkgrel = 1
@@ -21,11 +21,11 @@ pkgbase = freetube-native
 	depends = mpv
 	depends = wayland
 	depends = yt-dlp
-	provides = freetube-native
-	conflicts = freetube-native-git
+	provides = rustube-git
+	conflicts = rustube-git
 	options = !strip
 	options = !debug
-	source = freetube-rs::git+https://gitlab.com/kafudz/freetube-rs.git#tag=v0.1.0
+	source = rustube::git+https://gitlab.com/kafudz/freetube-rs.git#tag=v0.1.0
 	sha256sums = SKIP
 
-pkgname = freetube-native
+pkgname = rustube
