@@ -19,6 +19,7 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Search,
+    Feed,
     Downloads,
     Library,
     Settings,
@@ -37,6 +38,9 @@ struct DownloadTask {
 
 /// A search worker reply: `(generation, results)`.
 type SearchReply = (u64, Result<Vec<Video>, String>);
+
+/// A feed-refresh worker reply: `(generation, channel_id, videos)`.
+type FeedReply = (u64, String, Result<Vec<Video>, String>);
 
 pub struct FreeTubeApp {
     ytdlp: YtDlp,
@@ -70,6 +74,18 @@ pub struct FreeTubeApp {
     /// sort + allocations 60×/second; it only changes on refresh events.
     library_files: Vec<PathBuf>,
     import_receiver: Option<Receiver<Result<importer::ImportData, String>>>,
+    /// Feed-refresh worker replies: `(generation, channel_id, result)`.
+    feed_receiver: Option<Receiver<FeedReply>>,
+    feed_cancel: Option<Arc<AtomicBool>>,
+    feed_generation: u64,
+    feed_status: String,
+    feed_done: usize,
+    feed_total: usize,
+    feed_added: usize,
+    feed_failed: usize,
+    /// Last submitted search text + whether it was a URL (history rules).
+    search_text: String,
+    search_was_url: bool,
 }
 
 impl FreeTubeApp {
@@ -129,6 +145,16 @@ impl FreeTubeApp {
             library_files: Vec::new(),
             library,
             import_receiver: None,
+            feed_receiver: None,
+            feed_cancel: None,
+            feed_generation: 0,
+            feed_status: String::new(),
+            feed_done: 0,
+            feed_total: 0,
+            feed_added: 0,
+            feed_failed: 0,
+            search_text: String::new(),
+            search_was_url: false,
         }
     }
 
@@ -193,6 +219,8 @@ impl FreeTubeApp {
         self.search_generation = self.search_generation.wrapping_add(1);
         let generation = self.search_generation;
         let is_url = query.starts_with("https://") || query.starts_with("http://");
+        self.search_text = query.clone();
+        self.search_was_url = is_url;
         let (sender, receiver) = mpsc::channel();
         let ytdlp = self.ytdlp.clone();
         thread::spawn(move || {
@@ -256,11 +284,20 @@ impl FreeTubeApp {
         let ytdlp = self.ytdlp.clone();
         let events = self.download_sender.clone();
         let max_height = self.settings.max_height;
+        let sponsorblock = self.settings.sponsorblock;
         let url = video.display_url();
         thread::spawn(move || {
-            if let Err(error) =
-                ytdlp.download(&url, &destination, max_height, task_id, &events, &cancel)
-            {
+            if let Err(error) = ytdlp.download(
+                &url,
+                &destination,
+                &crate::ytdlp::DownloadOptions {
+                    max_height,
+                    sponsorblock,
+                },
+                task_id,
+                &events,
+                &cancel,
+            ) {
                 let _ = events.send(DownloadEvent {
                     task_id,
                     progress: None,
@@ -309,6 +346,9 @@ impl FreeTubeApp {
                 format_selector(self.settings.max_height)
             ))
             .arg("--title=FreeTube Native");
+        if self.settings.sponsorblock {
+            command.arg("--sponsorblock-mark=all");
+        }
         // Only pass an explicit yt-dlp path for a non-PATH executable.
         // mpv parses this option value itself and embedded `=`/`,`/spaces
         // in a path corrupt it; a bare `yt-dlp` is found via PATH anyway.
@@ -335,6 +375,130 @@ impl FreeTubeApp {
                 ));
             }
         }
+    }
+
+    fn save_library_best_effort(&mut self) {
+        if let Err(error) = storage::save_library(&self.library) {
+            eprintln!("freetube-native: could not persist library: {error}");
+        }
+    }
+
+    /// Channel IDs visible under the active profile (all subscriptions
+    /// when the profile has none recorded, e.g. pre-import state).
+    fn active_channel_ids(&self) -> Vec<String> {
+        match self.library.active_profile(&self.settings.active_profile) {
+            Some(profile) if !profile.channel_ids.is_empty() => profile
+                .channel_ids
+                .iter()
+                .filter(|id| self.library.subscriptions.iter().any(|c| &c.id == *id))
+                .cloned()
+                .collect(),
+            _ => self
+                .library
+                .subscriptions
+                .iter()
+                .map(|c| c.id.clone())
+                .collect(),
+        }
+    }
+
+    fn subscribe(&mut self, channel_id: String, name: String) {
+        let channel = crate::model::Channel {
+            id: channel_id.clone(),
+            name,
+            thumbnail: None,
+        };
+        if self.library.subscribe(channel) {
+            if let Some(profile) = self
+                .library
+                .profiles
+                .iter_mut()
+                .find(|p| p.id == self.settings.active_profile)
+            {
+                if !profile.channel_ids.contains(&channel_id) {
+                    profile.channel_ids.push(channel_id);
+                }
+            }
+            self.save_library_best_effort();
+            self.status_message = "Subscribed".to_owned();
+        }
+    }
+
+    fn add_to_favorites(&mut self, video: &Video) {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let target = if self.library.playlists.iter().any(|p| p.id == "favorites") {
+            Some("favorites".to_owned())
+        } else {
+            self.library.playlists.first().map(|p| p.id.clone())
+        };
+        match target {
+            Some(playlist_id) => {
+                let added = self.library.add_to_playlist(
+                    &playlist_id,
+                    crate::model::PlaylistVideo {
+                        video_id: video.id.clone(),
+                        title: video.title.clone(),
+                        author: video.uploader.clone(),
+                        author_id: video.channel_id.clone().unwrap_or_default(),
+                        duration: video.duration,
+                        time_added: now_ms,
+                    },
+                );
+                if added {
+                    self.save_library_best_effort();
+                    self.status_message = "Added to playlist".to_owned();
+                } else {
+                    self.status_message = "Already in playlist".to_owned();
+                }
+            }
+            None => {
+                self.error_message = Some(
+                    "No playlist exists yet — import legacy playlists or add one later".to_owned(),
+                );
+            }
+        }
+    }
+
+    /// Refresh subscription feeds: one sequential yt-dlp invocation per
+    /// subscribed channel on a worker thread, results merged into the
+    /// persistent feed cache as they arrive. Cancellable between channels.
+    fn start_feed_refresh(&mut self) {
+        if self.feed_receiver.is_some() {
+            return;
+        }
+        let channel_ids = self.active_channel_ids();
+        if channel_ids.is_empty() {
+            self.error_message =
+                Some("Subscribe to channels first (or import legacy data)".to_owned());
+            return;
+        }
+        self.feed_generation = self.feed_generation.wrapping_add(1);
+        let generation = self.feed_generation;
+        self.feed_total = channel_ids.len();
+        self.feed_done = 0;
+        self.feed_added = 0;
+        self.feed_failed = 0;
+        self.feed_status = format!("Refreshing {} channels…", channel_ids.len());
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.feed_cancel = Some(cancel.clone());
+        let (sender, receiver) = mpsc::channel();
+        let ytdlp = self.ytdlp.clone();
+        thread::spawn(move || {
+            for channel_id in channel_ids {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let result = ytdlp
+                    .channel_videos(&channel_id, 5)
+                    .map_err(|e| e.to_string());
+                let _ = sender.send((generation, channel_id, result));
+            }
+        });
+        self.feed_receiver = Some(receiver);
+        self.error_message = None;
     }
 
     fn receive_background_events(&mut self) {
@@ -384,6 +548,15 @@ impl FreeTubeApp {
                         self.busy = false;
                         self.status_message = format!("{} results", self.videos.len());
                         self.error_message = None;
+                        if !self.search_was_url {
+                            let now_ms = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_millis() as i64)
+                                .unwrap_or(0);
+                            let query = self.search_text.clone();
+                            self.library.record_search(&query, now_ms);
+                            self.save_library_best_effort();
+                        }
                     }
                 }
                 Ok((generation, Err(error))) => {
@@ -405,19 +578,39 @@ impl FreeTubeApp {
 
         if let Some(import_result) = self.import_receiver.as_ref().map(Receiver::try_recv) {
             match import_result {
-                Ok(Ok(data)) => {
+                Ok(Ok(mut data)) => {
                     self.import_receiver = None;
-                    let (added_subs, added_history) =
-                        self.library.merge(data.channels, data.history);
+                    let report = std::mem::take(&mut data.report);
+                    // Portable settings subset applies before the library merge.
+                    if let Some(height) = data.settings_hint.max_height {
+                        self.settings.max_height = height;
+                    }
+                    if let Some(profile) = data.settings_hint.active_profile.clone() {
+                        self.settings.active_profile = profile;
+                    }
+                    match storage::save_settings(&self.settings) {
+                        Ok(()) => {}
+                        Err(error) => {
+                            eprintln!("freetube-native: could not save imported settings: {error}")
+                        }
+                    }
+                    let stats = self.library.merge_import(data);
                     match storage::save_library(&self.library) {
                         Ok(()) => {
-                            let report = &data.report;
                             self.status_message = format!(
-                                "Imported {added_subs} subscriptions and {added_history} history entries \
-                                 ({} legacy subscriptions / {} history records found; {} malformed lines skipped, \
-                                 {} operator-update lines skipped{})",
+                                "Imported {} subscriptions, {} history, {} profiles, {} playlists ({} videos), \
+                                 {} search entries, {} feed videos (legacy found: {} subs / {} history / {} playlists; \
+                                 {} malformed lines skipped, {} operator-update lines skipped{})",
+                                stats.channels,
+                                stats.history,
+                                stats.profiles,
+                                stats.playlists,
+                                report.playlist_video_count,
+                                stats.search_history,
+                                stats.feed_videos,
                                 report.subscription_count,
                                 report.history_count,
+                                report.playlist_count,
                                 report.malformed_lines,
                                 report.skipped_operator_lines,
                                 if report.missing_files.is_empty() {
@@ -443,6 +636,62 @@ impl FreeTubeApp {
                     self.import_receiver = None;
                     self.error_message = Some("The import worker stopped unexpectedly".to_owned());
                 }
+            }
+        }
+
+        if self.feed_receiver.is_some() {
+            let mut drain = Vec::new();
+            let mut disconnected = false;
+            if let Some(receiver) = &self.feed_receiver {
+                loop {
+                    match receiver.try_recv() {
+                        Ok(item) => drain.push(item),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => {
+                            disconnected = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            let mut added_total = 0usize;
+            for (generation, channel_id, result) in drain {
+                if generation != self.feed_generation {
+                    continue;
+                }
+                self.feed_done += 1;
+                match result {
+                    Ok(videos) => {
+                        added_total += self.library.merge_feed(
+                            &channel_id,
+                            videos.iter().map(crate::model::FeedVideo::from).collect(),
+                        );
+                    }
+                    Err(error) => {
+                        self.feed_failed += 1;
+                        eprintln!("freetube-native: feed fetch for {channel_id} failed: {error}");
+                    }
+                }
+            }
+            if added_total > 0 {
+                self.feed_added += added_total;
+                self.save_library_best_effort();
+            }
+            if self.feed_receiver.is_some() {
+                self.feed_status = format!(
+                    "Refreshing feeds: {}/{} channels ({} new videos, {} failed)",
+                    self.feed_done, self.feed_total, self.feed_added, self.feed_failed
+                );
+            }
+            if disconnected {
+                self.feed_receiver = None;
+                self.feed_cancel = None;
+                self.save_library_best_effort();
+                self.feed_status = format!(
+                    "Feed refresh finished: {}/{} channels processed",
+                    self.feed_done, self.feed_total
+                );
+                self.status_message = self.feed_status.clone();
             }
         }
 
@@ -519,6 +768,7 @@ impl FreeTubeApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     self.nav_button(ui, Tab::Search, "Search");
+                    self.nav_button(ui, Tab::Feed, "Subscriptions");
                     self.nav_button(ui, Tab::Downloads, "Downloads");
                     self.nav_button(ui, Tab::Library, "Library");
                     self.nav_button(ui, Tab::Settings, "Settings");
@@ -596,6 +846,8 @@ impl FreeTubeApp {
         // churn for a list that only changes once per search.
         let mut play_index: Option<usize> = None;
         let mut download_index: Option<usize> = None;
+        let mut list_index: Option<usize> = None;
+        let mut subscribe_index: Option<usize> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -608,7 +860,7 @@ impl FreeTubeApp {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.allocate_ui_with_layout(
-                                    Vec2::new(ui.available_width() - 190.0, 72.0),
+                                    Vec2::new(ui.available_width() - 330.0, 72.0),
                                     Layout::top_down(Align::Min),
                                     |ui| {
                                         ui.label(
@@ -630,6 +882,34 @@ impl FreeTubeApp {
                                                 .size(10.0)
                                                 .color(Color32::from_gray(130)),
                                         );
+                                        if !video.chapters.is_empty() {
+                                            let first = &video.chapters[0];
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Chapters: {} ({} …)",
+                                                    video.chapters.len(),
+                                                    first.title
+                                                ))
+                                                .size(10.0)
+                                                .color(Color32::from_gray(130)),
+                                            );
+                                        }
+                                        if !video.caption_languages.is_empty() {
+                                            let langs: Vec<&str> = video
+                                                .caption_languages
+                                                .iter()
+                                                .take(4)
+                                                .map(String::as_str)
+                                                .collect();
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "Captions: {}",
+                                                    langs.join(", ")
+                                                ))
+                                                .size(10.0)
+                                                .color(Color32::from_gray(130)),
+                                            );
+                                        }
                                     },
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -638,6 +918,19 @@ impl FreeTubeApp {
                                     }
                                     if ui.button("Play").clicked() {
                                         play_index = Some(index);
+                                    }
+                                    if ui.button("+ List").clicked() {
+                                        list_index = Some(index);
+                                    }
+                                    let already_subscribed =
+                                        video.channel_id.as_ref().is_some_and(|cid| {
+                                            self.library.subscriptions.iter().any(|c| &c.id == cid)
+                                        });
+                                    if video.channel_id.is_some()
+                                        && !already_subscribed
+                                        && ui.button("Subscribe").clicked()
+                                    {
+                                        subscribe_index = Some(index);
                                     }
                                 });
                             });
@@ -665,6 +958,168 @@ impl FreeTubeApp {
             if let Some(video) = self.videos.get(index).cloned() {
                 self.play_video(&video);
             }
+        }
+        if let Some(index) = list_index {
+            if let Some(video) = self.videos.get(index).cloned() {
+                self.add_to_favorites(&video);
+            }
+        }
+        if let Some(index) = subscribe_index {
+            if let Some(video) = self.videos.get(index).cloned() {
+                if let Some(channel_id) = video.channel_id {
+                    let name = if video.uploader.is_empty() {
+                        channel_id.clone()
+                    } else {
+                        video.uploader.clone()
+                    };
+                    self.subscribe(channel_id, name);
+                }
+            }
+        }
+    }
+
+    fn draw_feed(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Subscription feed").size(22.0).strong());
+        let profile_name = self
+            .library
+            .active_profile(&self.settings.active_profile)
+            .map(|p| p.name.as_str())
+            .unwrap_or("All Channels");
+        ui.label(
+            RichText::new(format!(
+                "Latest videos from {} subscribed channels (profile: {}). Cached locally; refresh runs one yt-dlp call per channel.",
+                self.active_channel_ids().len(),
+                profile_name
+            ))
+            .size(12.0)
+            .color(Color32::from_gray(155)),
+        );
+        ui.add_space(10.0);
+        let refreshing = self.feed_receiver.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!refreshing, egui::Button::new("Refresh feeds"))
+                .clicked()
+            {
+                self.start_feed_refresh();
+            }
+            if refreshing && ui.button("Cancel refresh").clicked() {
+                if let Some(cancel) = &self.feed_cancel {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                self.feed_status = "Cancelling after current channel…".to_owned();
+            }
+            if !self.feed_status.is_empty() {
+                ui.label(
+                    RichText::new(&self.feed_status)
+                        .size(11.0)
+                        .color(Color32::from_gray(155)),
+                );
+            }
+            if refreshing {
+                ui.spinner();
+            }
+        });
+        ui.add_space(14.0);
+
+        // Aggregate references (no per-frame string clones), newest first.
+        let channel_ids = self.active_channel_ids();
+        let mut feed: Vec<&crate::model::FeedVideo> = Vec::new();
+        for id in &channel_ids {
+            if let Some(videos) = self.library.feed_cache.get(id) {
+                feed.extend(videos.iter());
+            }
+        }
+        feed.sort_by_key(|v| std::cmp::Reverse(v.published.unwrap_or(0)));
+        feed.truncate(150);
+
+        let mut play_index: Option<usize> = None;
+        let mut download_index: Option<usize> = None;
+        let mut list_index: Option<usize> = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (index, item) in feed.iter().enumerate() {
+                    egui::Frame::group(ui.style())
+                        .fill(Color32::from_rgb(27, 30, 36))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(45, 49, 57)))
+                        .inner_margin(egui::Margin::symmetric(14, 12))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(ui.available_width() - 260.0, 58.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.label(RichText::new(item.title.as_str()).size(14.0).strong());
+                                        ui.add_space(3.0);
+                                        let author = if item.author.is_empty() {
+                                            "Unknown channel"
+                                        } else {
+                                            item.author.as_str()
+                                        };
+                                        let views = item
+                                            .view_count
+                                            .map(|n| format!(" · {n} views"))
+                                            .unwrap_or_default();
+                                        ui.label(
+                                            RichText::new(format!("{author}{views}"))
+                                                .size(11.0)
+                                                .color(Color32::from_gray(155)),
+                                        );
+                                    },
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.button("Download").clicked() {
+                                        download_index = Some(index);
+                                    }
+                                    if ui.button("Play").clicked() {
+                                        play_index = Some(index);
+                                    }
+                                    if ui.button("+ List").clicked() {
+                                        list_index = Some(index);
+                                    }
+                                });
+                            });
+                        });
+                    if index + 1 < feed.len() {
+                        ui.add_space(6.0);
+                    }
+                }
+                if feed.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "No cached feed videos yet. Import legacy FreeTube data (Settings) or press “Refresh feeds”.",
+                        )
+                        .color(Color32::from_gray(130)),
+                    );
+                }
+            });
+
+        // Resolve the clicked row to an owned Video first: `feed` borrows
+        // `self.library`, so no &mut self call may happen while it is live.
+        enum FeedAction {
+            Play(Video),
+            Download(Video),
+            List(Video),
+        }
+        let action = if let Some(index) = play_index {
+            feed.get(index)
+                .map(|item| FeedAction::Play(Video::from(*item)))
+        } else if let Some(index) = download_index {
+            feed.get(index)
+                .map(|item| FeedAction::Download(Video::from(*item)))
+        } else if let Some(index) = list_index {
+            feed.get(index)
+                .map(|item| FeedAction::List(Video::from(*item)))
+        } else {
+            None
+        };
+        drop(feed);
+        match action {
+            Some(FeedAction::Play(video)) => self.play_video(&video),
+            Some(FeedAction::Download(video)) => self.start_download(video),
+            Some(FeedAction::List(video)) => self.add_to_favorites(&video),
+            None => {}
         }
     }
 
@@ -770,6 +1225,7 @@ impl FreeTubeApp {
             ))
             .strong(),
         );
+        let mut unsubscribe_id: Option<String> = None;
         if self.library.subscriptions.is_empty() {
             ui.label(RichText::new("None yet. Import legacy FreeTube data from Settings, or subscribe in the legacy app first.").color(Color32::from_gray(135)));
         } else {
@@ -778,9 +1234,20 @@ impl FreeTubeApp {
                 .max_height(180.0)
                 .show(ui, |ui| {
                     for channel in &self.library.subscriptions {
-                        ui.label(format!("●  {}", channel.name));
+                        ui.horizontal(|ui| {
+                            ui.label(format!("●  {}", channel.name));
+                            if ui.small_button("Unsubscribe").clicked() {
+                                unsubscribe_id = Some(channel.id.clone());
+                            }
+                        });
                     }
                 });
+        }
+        if let Some(channel_id) = unsubscribe_id {
+            if self.library.unsubscribe(&channel_id) {
+                self.save_library_best_effort();
+                self.status_message = "Unsubscribed".to_owned();
+            }
         }
 
         ui.add_space(16.0);
@@ -801,6 +1268,104 @@ impl FreeTubeApp {
                         ui.label(format!("{} — {}", entry.title, author));
                     }
                 });
+        }
+
+        ui.add_space(16.0);
+        ui.label(RichText::new(format!("Profiles ({})", self.library.profiles.len())).strong());
+        if self.library.profiles.is_empty() {
+            ui.label(RichText::new("None imported yet.").color(Color32::from_gray(135)));
+        } else {
+            let mut activate_id: Option<String> = None;
+            egui::ScrollArea::vertical()
+                .id_salt("library-profiles")
+                .max_height(130.0)
+                .show(ui, |ui| {
+                    for profile in &self.library.profiles {
+                        ui.horizontal(|ui| {
+                            let marker = if profile.id == self.settings.active_profile {
+                                "▶"
+                            } else {
+                                "●"
+                            };
+                            ui.label(format!(
+                                "{marker} {} ({} channels)",
+                                profile.name,
+                                profile.channel_ids.len()
+                            ));
+                            if profile.id != self.settings.active_profile
+                                && ui.small_button("Use").clicked()
+                            {
+                                activate_id = Some(profile.id.clone());
+                            }
+                        });
+                    }
+                });
+            if let Some(id) = activate_id {
+                self.settings.active_profile = id;
+                if let Err(error) = storage::save_settings(&self.settings) {
+                    self.error_message = Some(error.to_string());
+                } else {
+                    self.status_message = "Active profile changed".to_owned();
+                }
+            }
+        }
+
+        ui.add_space(16.0);
+        ui.label(RichText::new(format!("Playlists ({})", self.library.playlists.len())).strong());
+        if self.library.playlists.is_empty() {
+            ui.label(
+                RichText::new(
+                    "None imported yet. Use “+ List” on a video after importing or creating one.",
+                )
+                .color(Color32::from_gray(135)),
+            );
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("library-playlists")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    for playlist in &self.library.playlists {
+                        ui.label(
+                            RichText::new(format!("{} ({})", playlist.name, playlist.videos.len()))
+                                .strong(),
+                        );
+                        for video in playlist.videos.iter().take(20) {
+                            ui.label(format!("    {} — {}", video.title, video.author));
+                        }
+                        if playlist.videos.len() > 20 {
+                            ui.label(format!("    … +{} more", playlist.videos.len() - 20));
+                        }
+                    }
+                });
+        }
+
+        ui.add_space(16.0);
+        ui.label(
+            RichText::new(format!(
+                "Search history ({})",
+                self.library.search_history.len()
+            ))
+            .strong(),
+        );
+        if self.library.search_history.is_empty() {
+            ui.label(
+                RichText::new("No searches recorded or imported yet.")
+                    .color(Color32::from_gray(135)),
+            );
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("library-search-history")
+                .max_height(140.0)
+                .show(ui, |ui| {
+                    for entry in &self.library.search_history {
+                        ui.label(format!("• {}", entry.query));
+                    }
+                });
+            if ui.button("Clear search history").clicked() {
+                self.library.search_history.clear();
+                self.save_library_best_effort();
+                self.status_message = "Search history cleared".to_owned();
+            }
         }
     }
 
@@ -846,13 +1411,25 @@ impl FreeTubeApp {
                 .size(11.0)
                 .color(Color32::from_gray(140)),
         );
+        ui.add_space(8.0);
+        ui.checkbox(
+            &mut self.settings.sponsorblock,
+            "SponsorBlock segment marking (via yt-dlp; contacts sponsor.ajay.app)",
+        );
+        ui.label(
+            RichText::new("Marks sponsor/intro/outro segments as chapters in downloads and mpv playback. Press Save settings to persist.")
+                .size(11.0)
+                .color(Color32::from_gray(140)),
+        );
 
         ui.add_space(18.0);
         ui.label(RichText::new("Legacy FreeTube data").strong());
         ui.label(
             RichText::new(format!(
-                "Subscriptions: {}, history entries: {}. Import reads {} read-only — the legacy NeDB files are never modified.",
+                "Subscriptions: {}, profiles: {}, playlists: {}, history entries: {}. Import reads {} read-only — the legacy NeDB files are never modified.",
                 self.library.subscriptions.len(),
+                self.library.profiles.len(),
+                self.library.playlists.len(),
                 self.library.history.len(),
                 importer::legacy_user_data_dir().display()
             ))
@@ -934,6 +1511,7 @@ impl eframe::App for FreeTubeApp {
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(22, 18)))
             .show(ctx, |ui| match self.current_tab {
                 Tab::Search => self.draw_search(ui),
+                Tab::Feed => self.draw_feed(ui),
                 Tab::Downloads => self.draw_downloads(ui),
                 Tab::Library => self.draw_library(ui),
                 Tab::Settings => self.draw_settings(ui),
@@ -942,6 +1520,7 @@ impl eframe::App for FreeTubeApp {
         if !self.version_checked
             || self.busy
             || self.import_receiver.is_some()
+            || self.feed_receiver.is_some()
             || self.downloads.iter().any(|task| !task.finished)
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));

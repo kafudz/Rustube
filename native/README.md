@@ -8,7 +8,7 @@ This directory contains the first native Rust implementation. It does not embed 
 - Video metadata parsing from `yt-dlp` JSON output (including view counts and channel IDs when available).
 - Background downloads with progress reporting (progress is read from yt-dlp's stdout — see a note in `src/ytdlp.rs`), duplicate-download protection, and per-task cancellation.
 - Playback handoff to `mpv` with `--hwdec=auto-safe` and a format selector that prefers H.264 at or below the configured maximum height, so Intel iGPUs without AV1/VP9 hardware decode avoid software-decoding an 8K stream.
-- Local download library view, read-only NeDB import of legacy subscriptions/history (Settings → *Import legacy subscriptions & history*), local history recording on play, and persistent settings (download directory, maximum height).
+- Local download library view, read-only NeDB import of all six legacy stores — subscriptions, profiles, playlists, watch history, search history, subscription feed cache, plus `defaultQuality`/`defaultProfile` settings (Settings → *Import legacy subscriptions & history*) — local history/search recording, subscribe/unsubscribe and add-to-playlist actions, a subscription feed view backed by the cache with on-demand yt-dlp refresh (one call per channel, cancellable), optional SponsorBlock marking, and persistent settings (download directory, maximum height, SponsorBlock, active profile).
 - Native desktop UI built with `eframe`/`egui`.
 
 This is an incremental rewrite, not yet a feature-complete replacement for the legacy FreeTube application. See [`MIGRATION_STATUS.md`](MIGRATION_STATUS.md) for the Electron/Vue-to-Rust component map, unported features, and recommended migration order.
@@ -20,16 +20,19 @@ This is an incremental rewrite, not yet a feature-complete replacement for the l
 | Downloading | Implemented with progress reporting |
 | Playback | Opens the video in `mpv` using its `yt-dlp` hook |
 | Local downloads view | Implemented |
-| Settings | Download directory + max. height |
-| Subscriptions | Imported (read-only NeDB) and listed; no live feed fetching yet |
-| Profiles | Not ported (import unions all profiles' subscriptions) |
-| Playlists | Not ported |
+| Settings | Download directory + max. height + SponsorBlock toggle + active profile |
+| Subscriptions | Imported + subscribe/unsubscribe; feed view from cache with yt-dlp refresh |
+| Profiles | Imported; switchable in Library (filters the feed) |
+| Playlists | Imported and listed; videos can be added (“+ List” → Favorites) |
 | Watch history | Imported + recorded locally on play; listed in Library |
+| Search history | Imported + recorded locally; listed/clearable in Library |
+| SponsorBlock | Opt-in segment marking for downloads and mpv playback |
+| Captions/chapters | Parsed and summarised for URL-resolved videos (rendering is mpv's job) |
 | Invidious backend | Not ported |
-| SponsorBlock and DeArrow | Not ported |
-| Captions, chapters, comments and community posts | Not ported |
-| Picture-in-picture and integrated player | Not ported |
-| Legacy NeDB import | Implemented for subscriptions + history; read-only, legacy files untouched |
+| DeArrow | Not ported |
+| Comments and community posts | Not ported |
+| Picture-in-picture and integrated player | Not ported (mpv external by decision — see MIGRATION_STATUS.md) |
+| Legacy NeDB import | Implemented for all six stores; read-only, legacy files untouched |
 
 ## Dependencies
 
@@ -53,7 +56,7 @@ For an Arch Linux package, copy `native/PKGBUILD` and `native/.SRCINFO` to a cle
 
 ## Data and privacy
 
-The native implementation stores its settings at the platform configuration directory under `freetube-native/settings.json`, and imported/recorded subscriptions and history in `freetube-native/library.json` (written atomically, with fsync). The legacy importer (`src/importer.rs`) reads — and only reads — `profiles.db` and `history.db` from Electron's user-data directory (`FREETUBE_LEGACY_USER_DATA` overrides the location, e.g. for portable builds); it never modifies, compacts, or deletes them. Playlists, profiles-as-profiles, search history and the subscription cache are not imported yet. No browser cookies are imported; yt-dlp is invoked with `--ignore-config` for the operations managed directly by this app. YouTube requests still reveal the connecting IP address to the service, so this client does not make network requests anonymous.
+The native implementation stores its settings at the platform configuration directory under `freetube-native/settings.json`, and imported/recorded library state (subscriptions, profiles, playlists, history, search history, feed cache) in `freetube-native/library.json` schema v2 (written atomically, with fsync; v1 files load with empty v2 fields). The legacy importer (`src/importer.rs`) reads — and only reads — all six NeDB stores from Electron's user-data directory (`FREETUBE_LEGACY_USER_DATA` overrides the location, e.g. for portable builds); it never modifies, compacts, or deletes them. It imports the subscription cache's `videos` lists only (shorts/liveStreams/community posts have no native equivalent yet). No browser cookies are imported; yt-dlp is invoked with `--ignore-config` for the operations managed directly by this app, except SponsorBlock segment lookup when that opt-in toggle is on. YouTube requests still reveal the connecting IP address to the service, so this client does not make network requests anonymous.
 
 ## Security decisions
 
@@ -65,7 +68,7 @@ The native implementation stores its settings at the platform configuration dire
 
 ## Compatibility note
 
-Do not remove the legacy `src/` tree or change the default package to this implementation until the missing FreeTube features and a tested NeDB-to-Rust data migration are completed. The importer covers subscriptions + history; playlists/profiles/search-history migration and validation on more databases are still outstanding. The old databases remain untouched by this prototype.
+Do not remove the legacy `src/` tree or change the default package to this implementation until the missing FreeTube features are ported and the migration is validated on more databases. The importer covers all six stores (validated against one real installation plus fixtures); playlist editing, export, and the remaining features are still outstanding. The old databases remain untouched by this prototype.
 
 ## Checks
 

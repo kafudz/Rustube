@@ -1,4 +1,4 @@
-use crate::model::{Channel, HistoryEntry};
+use crate::model::{Channel, FeedVideo, HistoryEntry, Playlist, Profile, SearchHistoryEntry};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::PathBuf};
@@ -15,6 +15,13 @@ pub struct Settings {
     /// 8K/AV1 stream that Intel iGPUs without AV1 decode (pre-Alder Lake)
     /// fall back to software decoding for — several hundred % CPU.
     pub max_height: u32,
+    /// Mark SponsorBlock segments via yt-dlp (`--sponsorblock-mark all`):
+    /// downloads get chapter markers, mpv playback shows segment chapters.
+    /// Off by default — it contacts sponsor.ajay.app through yt-dlp.
+    pub sponsorblock: bool,
+    /// Legacy profile ID selected for the subscriptions view (`allChannels`
+    /// is the legacy "All Channels" profile).
+    pub active_profile: String,
 }
 
 fn default_max_height() -> u32 {
@@ -27,6 +34,8 @@ impl Default for Settings {
             download_directory: default_download_dir(),
             schema_version: 1,
             max_height: default_max_height(),
+            sponsorblock: false,
+            active_profile: "allChannels".to_owned(),
         }
     }
 }
@@ -56,37 +65,239 @@ pub fn library_path() -> PathBuf {
     config_subdir().join("library.json")
 }
 
-/// Native replacement for the legacy `profiles.db` subscriptions +
-/// `history.db` record sets. Versioned so a future split (e.g. rusqlite)
-/// can migrate from it.
+/// Native replacement for the legacy NeDB stores. Schema v1 held only
+/// subscriptions + history; v2 adds profiles, playlists, search history
+/// and the subscription feed cache. Missing fields in an older file load
+/// as empty via `#[serde(default)]`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LibraryState {
     pub schema_version: u32,
     pub subscriptions: Vec<Channel>,
     pub history: Vec<HistoryEntry>,
+    pub profiles: Vec<Profile>,
+    pub playlists: Vec<Playlist>,
+    pub search_history: Vec<SearchHistoryEntry>,
+    /// Channel ID -> cached feed videos (legacy `subscription-cache.db`
+    /// `videos`, plus videos fetched from yt-dlp channel pages).
+    pub feed_cache: std::collections::BTreeMap<String, Vec<FeedVideo>>,
+}
+
+/// Counts of records actually added by a merge (for user feedback).
+#[derive(Debug, Default)]
+pub struct MergeStats {
+    pub channels: usize,
+    pub history: usize,
+    pub profiles: usize,
+    pub playlists: usize,
+    pub search_history: usize,
+    pub feed_videos: usize,
 }
 
 impl LibraryState {
-    /// Merge imported records, de-duplicating by channel/video ID.
-    /// Returns `(new_subscriptions, new_history_entries)`.
-    pub fn merge(&mut self, channels: Vec<Channel>, history: Vec<HistoryEntry>) -> (usize, usize) {
-        let mut added_channels = 0;
-        for channel in channels {
-            if !self.subscriptions.iter().any(|c| c.id == channel.id) {
-                self.subscriptions.push(channel);
-                added_channels += 1;
+    pub fn active_profile(&self, active_id: &str) -> Option<&Profile> {
+        self.profiles
+            .iter()
+            .find(|p| p.id == active_id)
+            .or_else(|| self.profiles.iter().find(|p| p.id == "allChannels"))
+            .or_else(|| self.profiles.first())
+    }
+
+    /// Record a search query (newest first, de-duplicated, capped).
+    pub fn record_search(&mut self, query: &str, now_ms: i64) {
+        let query = query.trim();
+        if query.is_empty() {
+            return;
+        }
+        self.search_history.retain(|e| e.query != query);
+        self.search_history.insert(
+            0,
+            SearchHistoryEntry {
+                query: query.to_owned(),
+                last_updated_at: now_ms,
+            },
+        );
+        self.search_history.truncate(100);
+        self.schema_version = 2;
+    }
+
+    /// Subscribe to a channel; returns true if newly added.
+    pub fn subscribe(&mut self, channel: Channel) -> bool {
+        if self.subscriptions.iter().any(|c| c.id == channel.id) {
+            return false;
+        }
+        self.subscriptions.push(channel);
+        self.schema_version = 2;
+        true
+    }
+
+    pub fn unsubscribe(&mut self, channel_id: &str) -> bool {
+        let before = self.subscriptions.len();
+        self.subscriptions.retain(|c| c.id != channel_id);
+        for profile in &mut self.profiles {
+            profile.channel_ids.retain(|id| id != channel_id);
+        }
+        self.feed_cache.remove(channel_id);
+        self.schema_version = 2;
+        self.subscriptions.len() != before
+    }
+
+    /// Add a video to a playlist (by ID); returns false if already present
+    /// or the playlist does not exist.
+    pub fn add_to_playlist(
+        &mut self,
+        playlist_id: &str,
+        video: crate::model::PlaylistVideo,
+    ) -> bool {
+        let Some(playlist) = self.playlists.iter_mut().find(|p| p.id == playlist_id) else {
+            return false;
+        };
+        if playlist.videos.iter().any(|v| v.video_id == video.video_id) {
+            return false;
+        }
+        playlist.videos.push(video);
+        self.schema_version = 2;
+        true
+    }
+
+    /// Merge a channel's fetched feed videos into the cache.
+    /// Returns the number of newly added videos.
+    pub fn merge_feed(&mut self, channel_id: &str, videos: Vec<FeedVideo>) -> usize {
+        let entry = self.feed_cache.entry(channel_id.to_owned()).or_default();
+        let mut added = 0;
+        for video in videos {
+            if !entry.iter().any(|v| v.video_id == video.video_id) {
+                entry.push(video);
+                added += 1;
             }
         }
-        let mut added_history = 0;
-        for entry in history {
+        // Newest first; undated entries keep their relative order at the end.
+        entry.sort_by_key(|v| std::cmp::Reverse(v.published.unwrap_or(0)));
+        entry.truncate(50);
+        self.schema_version = 2;
+        added
+    }
+
+    /// Merge a legacy import (all six stores). Channels/history/search
+    /// entries de-duplicate by ID; profiles and playlists upsert by ID
+    /// (the legacy files are the migration source of truth); feed videos
+    /// merge into the per-channel cache.
+    pub fn merge_import(&mut self, data: crate::importer::ImportData) -> MergeStats {
+        let mut stats = MergeStats::default();
+
+        for channel in data.channels {
+            if self.subscribe(channel) {
+                stats.channels += 1;
+            }
+        }
+        for entry in data.history {
             if !self.history.iter().any(|h| h.video_id == entry.video_id) {
                 self.history.push(entry);
-                added_history += 1;
+                stats.history += 1;
             }
         }
-        self.schema_version = 1;
-        (added_channels, added_history)
+        for profile in data.profiles {
+            if let Some(existing) = self.profiles.iter_mut().find(|p| p.id == profile.id) {
+                *existing = profile;
+            } else {
+                self.profiles.push(profile);
+                stats.profiles += 1;
+            }
+        }
+        for playlist in data.playlists {
+            if let Some(existing) = self.playlists.iter_mut().find(|p| p.id == playlist.id) {
+                *existing = playlist;
+            } else {
+                self.playlists.push(playlist);
+                stats.playlists += 1;
+            }
+        }
+        for entry in data.search_history {
+            match self
+                .search_history
+                .iter_mut()
+                .find(|e| e.query == entry.query)
+            {
+                Some(existing) => {
+                    if entry.last_updated_at > existing.last_updated_at {
+                        existing.last_updated_at = entry.last_updated_at;
+                    }
+                }
+                None => {
+                    self.search_history.push(entry);
+                    stats.search_history += 1;
+                }
+            }
+        }
+        for (channel_id, videos) in data.feed_cache {
+            stats.feed_videos += self.merge_feed(&channel_id, videos);
+        }
+
+        self.history
+            .sort_by_key(|h| std::cmp::Reverse(h.time_watched));
+        self.search_history
+            .sort_by_key(|e| std::cmp::Reverse(e.last_updated_at));
+        self.schema_version = 2;
+        stats
+    }
+}
+
+#[cfg(test)]
+mod library_tests {
+    use super::*;
+    use crate::model::PlaylistVideo;
+
+    #[test]
+    fn v1_library_json_loads_with_empty_v2_fields() {
+        let v1 = r#"{"schema_version":1,"subscriptions":[{"id":"UC1","name":"A"}],"history":[]}"#;
+        let lib: LibraryState = serde_json::from_slice(v1.as_bytes()).unwrap();
+        assert_eq!(lib.subscriptions.len(), 1);
+        assert!(lib.profiles.is_empty() && lib.playlists.is_empty() && lib.feed_cache.is_empty());
+    }
+
+    #[test]
+    fn merge_feed_dedupes_and_sorts_newest_first() {
+        let mut lib = LibraryState::default();
+        let v = |id: &str, published: i64| FeedVideo {
+            video_id: id.into(),
+            title: id.into(),
+            published: Some(published),
+            ..Default::default()
+        };
+        assert_eq!(lib.merge_feed("UC1", vec![v("a", 100), v("b", 300)]), 2);
+        assert_eq!(lib.merge_feed("UC1", vec![v("a", 100), v("c", 200)]), 1);
+        let ids: Vec<_> = lib.feed_cache["UC1"]
+            .iter()
+            .map(|x| x.video_id.as_str())
+            .collect();
+        assert_eq!(ids, ["b", "c", "a"]);
+        assert_eq!(lib.schema_version, 2);
+    }
+
+    #[test]
+    fn playlist_add_dedupes_by_video_id() {
+        let mut lib = LibraryState::default();
+        lib.playlists.push(Playlist {
+            id: "favorites".into(),
+            ..Default::default()
+        });
+        let video = PlaylistVideo {
+            video_id: "dQw4w9WgXcQ".into(),
+            ..Default::default()
+        };
+        assert!(lib.add_to_playlist("favorites", video.clone()));
+        assert!(!lib.add_to_playlist("favorites", video));
+        assert!(!lib.add_to_playlist("missing", PlaylistVideo::default()));
+    }
+
+    #[test]
+    fn search_history_is_newest_first_and_deduped() {
+        let mut lib = LibraryState::default();
+        lib.record_search("rust", 100);
+        lib.record_search("mpv", 200);
+        lib.record_search("rust", 300);
+        assert_eq!(lib.search_history[0].query, "rust");
+        assert_eq!(lib.search_history.len(), 2);
     }
 }
 
@@ -196,27 +407,36 @@ mod tests {
         let settings: Settings = serde_json::from_slice(old.as_bytes()).unwrap();
         assert_eq!(settings.download_directory, "/tmp/dl");
         assert_eq!(settings.max_height, default_max_height());
+        assert!(!settings.sponsorblock);
+        assert_eq!(settings.active_profile, "allChannels");
         // schema_version comes from `#[serde(default)]` on the struct, i.e. 0
         // for a pre-versioning file — acceptable sentinel for "legacy".
     }
 
     #[test]
-    fn merge_deduplicates_by_id() {
+    fn merge_import_dedupes_and_upserts() {
         let mut library = LibraryState::default();
-        let channel = Channel {
+        let mut data = crate::importer::ImportData::default();
+        data.channels.push(Channel {
             id: "UC1".into(),
             name: "A".into(),
             thumbnail: None,
-        };
-        let entry = HistoryEntry {
-            video_id: "v1".into(),
+        });
+        data.profiles.push(Profile {
+            id: "allChannels".into(),
+            channel_ids: vec!["UC1".into()],
             ..Default::default()
-        };
-        assert_eq!(
-            library.merge(vec![channel.clone()], vec![entry.clone()]),
-            (1, 1)
-        );
-        assert_eq!(library.merge(vec![channel], vec![entry]), (0, 0));
-        assert_eq!(library.schema_version, 1);
+        });
+        data.playlists.push(Playlist {
+            id: "favorites".into(),
+            ..Default::default()
+        });
+
+        let stats = library.merge_import(data.clone());
+        assert_eq!((stats.channels, stats.profiles, stats.playlists), (1, 1, 1));
+        // Second import of the same data adds nothing new (upserts win).
+        let stats = library.merge_import(data);
+        assert_eq!((stats.channels, stats.profiles, stats.playlists), (0, 0, 0));
+        assert_eq!(library.schema_version, 2);
     }
 }

@@ -20,6 +20,116 @@ pub struct Video {
     /// Unix timestamp (`timestamp` field of yt-dlp dump).
     #[serde(default)]
     pub timestamp: Option<i64>,
+    /// Chapters from a full yt-dlp dump (empty for flat search results).
+    #[serde(default)]
+    pub chapters: Vec<Chapter>,
+    /// Caption/subtitle track language codes from a full dump.
+    #[serde(default)]
+    pub caption_languages: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Chapter {
+    pub title: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// Legacy profile (`profiles.db`): a named set of subscribed channel IDs.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub bg_color: String,
+    #[serde(default)]
+    pub text_color: String,
+    #[serde(default)]
+    pub channel_ids: Vec<String>,
+}
+
+/// Legacy playlist (`playlists.db`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub protected: bool,
+    #[serde(default)]
+    pub videos: Vec<PlaylistVideo>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct PlaylistVideo {
+    pub video_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub author_id: String,
+    #[serde(default)]
+    pub duration: Option<f64>,
+    #[serde(default)]
+    pub time_added: i64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct SearchHistoryEntry {
+    pub query: String,
+    #[serde(default)]
+    pub last_updated_at: i64,
+}
+
+/// One video in a channel's cached feed (`subscription-cache.db` `videos`,
+/// or a yt-dlp channel fetch). `published` is epoch milliseconds (the
+/// legacy cache stores it as a numeric string; yt-dlp gives seconds).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct FeedVideo {
+    pub video_id: String,
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub author_id: String,
+    #[serde(default)]
+    pub view_count: Option<u64>,
+    #[serde(default)]
+    pub published: Option<i64>,
+    #[serde(default)]
+    pub duration: Option<f64>,
+}
+
+impl From<&Video> for FeedVideo {
+    fn from(video: &Video) -> Self {
+        Self {
+            video_id: video.id.clone(),
+            title: video.title.clone(),
+            author: video.uploader.clone(),
+            author_id: video.channel_id.clone().unwrap_or_default(),
+            view_count: video.view_count,
+            published: video.timestamp.map(|secs| secs.saturating_mul(1000)),
+            duration: video.duration,
+        }
+    }
+}
+
+impl From<&FeedVideo> for Video {
+    fn from(feed: &FeedVideo) -> Self {
+        Video {
+            id: feed.video_id.clone(),
+            title: feed.title.clone(),
+            url: format!("https://www.youtube.com/watch?v={}", feed.video_id),
+            uploader: feed.author.clone(),
+            duration: feed.duration,
+            channel_id: Some(feed.author_id.clone()),
+            view_count: feed.view_count,
+            timestamp: feed.published.map(|ms| ms / 1000),
+            ..Video::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

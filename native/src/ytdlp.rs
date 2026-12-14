@@ -1,4 +1,4 @@
-use crate::model::{DownloadEvent, Video};
+use crate::model::{Chapter, DownloadEvent, Video};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::{
@@ -63,6 +63,88 @@ struct VideoDump {
     view_count: Option<u64>,
     #[serde(default)]
     timestamp: Option<i64>,
+    #[serde(default)]
+    chapters: Option<Vec<ChapterDump>>,
+    /// Subtitle tracks by language code (full dumps only). Keys are what we
+    /// keep; track details are yt-dlp's business.
+    #[serde(default)]
+    subtitles: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChapterDump {
+    title: Option<String>,
+    start_time: Option<f64>,
+    end_time: Option<f64>,
+}
+
+/// Knobs for a download invocation (grouped so the signature stays small).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DownloadOptions {
+    pub max_height: u32,
+    pub sponsorblock: bool,
+}
+
+/// SponsorBlock arguments for yt-dlp (`--sponsorblock-mark all` annotates
+/// downloaded files with segment chapters). Empty when disabled.
+pub fn sponsorblock_args(enabled: bool) -> Vec<String> {
+    if enabled {
+        vec!["--sponsorblock-mark".to_owned(), "all".to_owned()]
+    } else {
+        Vec::new()
+    }
+}
+
+pub(crate) fn is_valid_channel_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+}
+
+fn entries_to_videos(entries: Vec<Option<VideoDump>>) -> Vec<Video> {
+    entries
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry.id?.trim().to_owned();
+            let title = entry.title?.trim().to_owned();
+            if !is_valid_video_id(&id) || title.is_empty() {
+                return None;
+            }
+            // Always construct a canonical single-video URL from the
+            // validated ID; never carry playlist or arbitrary extractor URLs.
+            let url = format!("https://www.youtube.com/watch?v={id}");
+            Some(Video {
+                id,
+                title,
+                url,
+                uploader: entry.uploader.or(entry.channel).unwrap_or_default(),
+                duration: entry.duration,
+                thumbnail: entry.thumbnail,
+                channel_id: entry.channel_id,
+                view_count: entry.view_count,
+                timestamp: entry.timestamp,
+                chapters: entry
+                    .chapters
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|c| {
+                        Some(Chapter {
+                            title: c.title?,
+                            start: c.start_time?,
+                            end: c.end_time?,
+                        })
+                    })
+                    .collect(),
+                caption_languages: entry
+                    .subtitles
+                    .map(|subs| subs.into_keys().collect())
+                    .unwrap_or_default(),
+            })
+        })
+        .collect()
 }
 
 struct CapturedOutput {
@@ -199,32 +281,51 @@ impl YtDlp {
         let dump: SearchDump = serde_json::from_slice(&output.stdout)
             .context("yt-dlp returned invalid JSON for the search results")?;
 
-        Ok(dump
-            .entries
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| {
-                let id = entry.id?.trim().to_owned();
-                let title = entry.title?.trim().to_owned();
-                if !is_valid_video_id(&id) || title.is_empty() {
-                    return None;
-                }
-                // Always construct a canonical single-video URL from the
-                // validated ID; never carry playlist or arbitrary extractor URLs.
-                let url = format!("https://www.youtube.com/watch?v={id}");
-                Some(Video {
-                    id,
-                    title,
-                    url,
-                    uploader: entry.uploader.or(entry.channel).unwrap_or_default(),
-                    duration: entry.duration,
-                    thumbnail: entry.thumbnail,
-                    channel_id: entry.channel_id,
-                    view_count: entry.view_count,
-                    timestamp: entry.timestamp,
-                })
-            })
-            .collect())
+        Ok(entries_to_videos(dump.entries))
+    }
+
+    /// Latest videos from a channel page, via one flat yt-dlp invocation
+    /// per channel. Feed refresh calls this sequentially per subscription
+    /// and persists results to the cache, so the cost is paid once per
+    /// refresh rather than on every view.
+    pub fn channel_videos(&self, channel_id: &str, limit: usize) -> Result<Vec<Video>> {
+        if !is_valid_channel_id(channel_id) {
+            bail!("Invalid channel ID");
+        }
+        let limit = limit.clamp(1, 30);
+        let url = format!("https://www.youtube.com/channel/{channel_id}/videos");
+        let mut args: Vec<String> = [
+            "--ignore-config",
+            "--dump-single-json",
+            "--flat-playlist",
+            "--skip-download",
+            "--no-warnings",
+            "--no-progress",
+            "--no-colors",
+            "--no-call-home",
+            "--ignore-errors",
+            "--playlist-end",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        args.push(limit.to_string());
+        args.push(url);
+
+        let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
+        if !output.status_success {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!(
+                "Channel fetch failed: {}",
+                last_line(&stderr).unwrap_or("unknown yt-dlp error")
+            );
+        }
+        if output.stdout.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Vec::new());
+        }
+        let dump: SearchDump = serde_json::from_slice(&output.stdout)
+            .context("yt-dlp returned invalid JSON for the channel videos")?;
+        Ok(entries_to_videos(dump.entries))
     }
 
     pub fn video_info(&self, url: &str) -> Result<Video> {
@@ -259,18 +360,32 @@ impl YtDlp {
         if !is_valid_video_id(&id) {
             bail!("yt-dlp returned an invalid video ID");
         }
-        let title = dump.title.unwrap_or_else(|| "Untitled video".to_owned());
-        Ok(Video {
-            url: format!("https://www.youtube.com/watch?v={id}"),
-            id,
-            title,
-            uploader: dump.uploader.or(dump.channel).unwrap_or_default(),
+        let title = dump
+            .title
+            .clone()
+            .unwrap_or_else(|| "Untitled video".to_owned());
+        // Reuse the entry conversion for chapters/captions, then fix the
+        // fields whose fallbacks differ for a single-video dump.
+        let converted = entries_to_videos(vec![Some(VideoDump {
+            id: Some(id.clone()),
+            title: Some(title.clone()),
+            uploader: dump.uploader.clone(),
+            channel: dump.channel.clone(),
+            channel_id: dump.channel_id.clone(),
             duration: dump.duration,
-            thumbnail: dump.thumbnail,
-            channel_id: dump.channel_id,
+            thumbnail: dump.thumbnail.clone(),
             view_count: dump.view_count,
             timestamp: dump.timestamp,
-        })
+            chapters: dump.chapters,
+            subtitles: dump.subtitles,
+        })]);
+        match converted.into_iter().next() {
+            Some(mut video) => {
+                video.title = title;
+                Ok(video)
+            }
+            None => bail!("yt-dlp returned an invalid video"),
+        }
     }
 
     /// Download with progress events on `events`.
@@ -286,7 +401,7 @@ impl YtDlp {
         &self,
         url: &str,
         destination: &Path,
-        max_height: u32,
+        options: &DownloadOptions,
         task_id: u64,
         events: &Sender<DownloadEvent>,
         cancel: &Arc<AtomicBool>,
@@ -298,7 +413,7 @@ impl YtDlp {
         std::fs::create_dir_all(destination)
             .with_context(|| format!("could not create {}", destination.display()))?;
 
-        let format = format_selector(max_height);
+        let format = format_selector(options.max_height);
         let mut child = Command::new(&self.executable)
             .args([
                 "--ignore-config",
@@ -318,6 +433,7 @@ impl YtDlp {
                 "--format",
             ])
             .arg(&format)
+            .args(sponsorblock_args(options.sponsorblock))
             .args([
                 "--merge-output-format",
                 "mkv",
@@ -487,7 +603,10 @@ fn parse_progress(line: &str) -> Option<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_selector, is_valid_video_id, parse_progress, validate_youtube_url};
+    use super::{
+        entries_to_videos, format_selector, is_valid_channel_id, is_valid_video_id, parse_progress,
+        sponsorblock_args, validate_youtube_url,
+    };
 
     #[test]
     fn accepts_youtube_watch_and_short_urls() {
@@ -552,7 +671,10 @@ mod tests {
             .download(
                 "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                 &dir,
-                1080,
+                &super::DownloadOptions {
+                    max_height: 1080,
+                    sponsorblock: false,
+                },
                 7,
                 &tx,
                 &cancel,
@@ -576,6 +698,34 @@ mod tests {
         );
         assert!(saw_finished, "missing terminal completion event");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sponsorblock_args_only_when_enabled() {
+        assert!(sponsorblock_args(false).is_empty());
+        assert_eq!(sponsorblock_args(true), ["--sponsorblock-mark", "all"]);
+    }
+
+    #[test]
+    fn channel_id_validation() {
+        assert!(is_valid_channel_id("UCzIO0iX4yKW2P4NkmmKq1PA"));
+        assert!(!is_valid_channel_id("../etc/passwd"));
+        assert!(!is_valid_channel_id(""));
+        assert!(!is_valid_channel_id("a b"));
+    }
+
+    #[test]
+    fn entries_parse_chapters_and_captions() {
+        let dump: super::SearchDump = serde_json::from_str(
+            r#"{"entries":[{"id":"dQw4w9WgXcQ","title":"Song","channel_id":"UCtest1234567890","view_count":42,"timestamp":1700000000,"chapters":[{"title":"Intro","start_time":0.0,"end_time":10.5}],"subtitles":{"en":[],"de":[]}}]}"#,
+        )
+        .unwrap();
+        let videos = entries_to_videos(dump.entries);
+        assert_eq!(videos.len(), 1);
+        assert_eq!(videos[0].chapters.len(), 1);
+        assert_eq!(videos[0].chapters[0].title, "Intro");
+        assert_eq!(videos[0].caption_languages, ["de", "en"]); // BTreeMap sorts keys
+        assert_eq!(videos[0].view_count, Some(42));
     }
 
     #[test]
