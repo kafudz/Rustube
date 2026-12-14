@@ -102,6 +102,13 @@ pub struct FeedVideo {
     pub duration: Option<f64>,
 }
 
+/// Canonical YouTube thumbnail URL for a validated video ID.
+/// Flat yt-dlp search/feed entries carry no thumbnail field, and the
+/// legacy feed cache stored none either — this pattern is the fallback.
+pub fn canonical_thumbnail_url(video_id: &str) -> String {
+    format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")
+}
+
 impl From<&Video> for FeedVideo {
     fn from(video: &Video) -> Self {
         Self {
@@ -124,6 +131,7 @@ impl From<&FeedVideo> for Video {
             url: format!("https://www.youtube.com/watch?v={}", feed.video_id),
             uploader: feed.author.clone(),
             duration: feed.duration,
+            thumbnail: Some(canonical_thumbnail_url(&feed.video_id)),
             channel_id: Some(feed.author_id.clone()),
             view_count: feed.view_count,
             timestamp: feed.published.map(|ms| ms / 1000),

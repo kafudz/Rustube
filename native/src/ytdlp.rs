@@ -116,13 +116,18 @@ fn entries_to_videos(entries: Vec<Option<VideoDump>>) -> Vec<Video> {
             // Always construct a canonical single-video URL from the
             // validated ID; never carry playlist or arbitrary extractor URLs.
             let url = format!("https://www.youtube.com/watch?v={id}");
+            // Flat search/channel entries omit thumbnails; fall back to
+            // the canonical i.ytimg.com pattern for the validated ID.
+            let thumbnail = entry
+                .thumbnail
+                .or_else(|| Some(crate::model::canonical_thumbnail_url(&id)));
             Some(Video {
                 id,
                 title,
                 url,
                 uploader: entry.uploader.or(entry.channel).unwrap_or_default(),
                 duration: entry.duration,
-                thumbnail: entry.thumbnail,
+                thumbnail,
                 channel_id: entry.channel_id,
                 view_count: entry.view_count,
                 timestamp: entry.timestamp,

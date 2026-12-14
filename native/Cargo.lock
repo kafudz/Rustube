@@ -734,6 +734,7 @@ dependencies = [
  "anyhow",
  "dirs",
  "eframe",
+ "image",
  "serde",
  "serde_json",
  "url",
@@ -1074,6 +1075,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -8,7 +8,7 @@ This is a staged rewrite of the existing FreeTube application. The native code i
 |---|---|---|
 | Electron main process (`src/main/`) | Rust process entry point and application lifecycle (`native/src/main.rs`, `native/src/app.rs`) | Basic native window and lifecycle implemented |
 | Electron preload and renderer IPC (`src/preload/`, main IPC handlers) | In-process Rust state and worker channels | Search, download, import, and feed-refresh workers use Rust channels; legacy IPC contracts are not ported |
-| Vue renderer (`src/renderer/`) | `egui` desktop interface | Search, Subscriptions (feed), Downloads, Library, and Settings screens implemented |
+| Vue renderer (`src/renderer/`) | `egui` desktop interface modelled on YouTube web (sidebar, pill search, card grid, watch page, Up-next) | Home, Search results, Watch, Subscriptions (feed), Downloads, Library, and Settings screens implemented; thumbnails fetched/decoded in-app |
 | `youtubei.js` local extractor and optional Invidious API | `yt-dlp` subprocess interface (`native/src/ytdlp.rs`) | Search, URL metadata (incl. chapters/captions for single videos), channel feeds, and downloads implemented |
 | Shaka video player | One persistent `mpv` process controlled over its JSON IPC socket, video in mpv's window | Integrated control bar (play/pause/seek/volume), watch-progress recording; surface not embedded (see "Player decision") |
 | NeDB settings and application stores | Rust persistence layer (`native/src/storage.rs`) + read-only NeDB replay importer (`native/src/importer.rs`) | Settings JSON + `library.json` v2 (subscriptions, profiles, playlists, history, search history, feed cache); importer covers all six legacy stores, validated against real legacy data files |

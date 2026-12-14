@@ -24,6 +24,7 @@ enum Tab {
     Downloads,
     Library,
     Settings,
+    Watch,
 }
 
 struct DownloadTask {
@@ -58,6 +59,223 @@ struct PlayerSession {
     ended: bool,
     volume: i64,
     last_saved_progress: f64,
+}
+
+/// Thumbnail hosts we are willing to fetch from (HTTPS only, no redirects
+/// to elsewhere enforced by curl's host check here on the initial URL).
+fn valid_thumbnail_url(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || parsed.port().is_some() || !parsed.username().is_empty() {
+        return false;
+    }
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    host == "i.ytimg.com"
+        || host.ends_with(".ytimg.com")
+        || host.ends_with(".googleusercontent.com")
+        || host.ends_with(".ggpht.com")
+}
+
+fn decode_thumbnail(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let image = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [width as usize, height as usize],
+        image.as_raw(),
+    ))
+}
+
+/// YouTube-style compact counts: 999, 1.2K, 3.4M, 1.1B.
+fn fmt_compact(count: u64) -> String {
+    const UNITS: [&str; 4] = ["", "K", "M", "B"];
+    let mut value = count as f64;
+    let mut unit = 0;
+    while value >= 1000.0 && unit < 3 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{count}")
+    } else if value >= 10.0 {
+        format!("{:.0}{}", value, UNITS[unit])
+    } else {
+        format!("{value:.1}{}", UNITS[unit])
+    }
+}
+
+/// Relative age for a Unix-seconds timestamp: "3 days ago", "2 months ago".
+fn age_label(timestamp_secs: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(timestamp_secs);
+    let diff = (now - timestamp_secs).max(0);
+    const MINUTE: i64 = 60;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    match diff {
+        d if d < HOUR => {
+            let n = (d / MINUTE).max(1);
+            format!("{n} minute{} ago", if n == 1 { "" } else { "s" })
+        }
+        d if d < DAY => {
+            let n = d / HOUR;
+            format!("{n} hour{} ago", if n == 1 { "" } else { "s" })
+        }
+        d if d < 30 * DAY => {
+            let n = d / DAY;
+            format!("{n} day{} ago", if n == 1 { "" } else { "s" })
+        }
+        d if d < 365 * DAY => {
+            let n = d / (30 * DAY);
+            format!("{n} month{} ago", if n == 1 { "" } else { "s" })
+        }
+        d => {
+            let n = d / (365 * DAY);
+            format!("{n} year{} ago", if n == 1 { "" } else { "s" })
+        }
+    }
+}
+
+/// Circular channel avatar placeholder: filled circle + initial letter.
+fn draw_avatar(ui: &mut egui::Ui, name: &str, size: f32) {
+    let initial = name.chars().next().unwrap_or('?').to_ascii_uppercase();
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.circle_filled(rect.center(), size / 2.0, Color32::from_rgb(63, 63, 63));
+    let text = initial.to_string();
+    let galley = painter.layout_no_wrap(
+        text,
+        egui::FontId::proportional(size * 0.5),
+        Color32::from_rgb(241, 241, 241),
+    );
+    painter.galley(rect.center() - galley.size() / 2.0, galley, Color32::WHITE);
+}
+
+/// Thumbnail-only rendering (16:9, duration badge). Returns clicked.
+fn draw_thumbnail(
+    ui: &mut egui::Ui,
+    video: &Video,
+    texture: Option<&egui::TextureHandle>,
+    width: f32,
+) -> bool {
+    let mut clicked = false;
+    let thumb_h = width * 9.0 / 16.0;
+    let (rect, response) =
+        ui.allocate_exact_size(egui::Vec2::new(width, thumb_h), egui::Sense::click());
+    if response.clicked() {
+        clicked = true;
+    }
+    let painter = ui.painter().clone();
+    painter.rect_filled(
+        rect,
+        egui::CornerRadius::same(12),
+        Color32::from_rgb(31, 31, 31),
+    );
+    match texture {
+        Some(texture) => {
+            painter.image(
+                texture.id(),
+                rect.shrink(0.0),
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+        None => {
+            let galley = painter.layout_no_wrap(
+                "▶".to_owned(),
+                egui::FontId::proportional(26.0),
+                Color32::from_gray(110),
+            );
+            painter.galley(
+                rect.center() - galley.size() / 2.0,
+                galley,
+                Color32::from_gray(110),
+            );
+        }
+    }
+    // Duration badge (bottom-right, YouTube-style).
+    let badge = video.duration_label();
+    if badge != "Duration unavailable" {
+        let galley =
+            painter.layout_no_wrap(badge, egui::FontId::proportional(11.0), Color32::WHITE);
+        let badge_rect = egui::Rect::from_min_size(
+            egui::pos2(
+                rect.right() - galley.size().x - 12.0,
+                rect.bottom() - galley.size().y - 10.0,
+            ),
+            galley.size() + egui::Vec2::new(8.0, 3.0),
+        );
+        painter.rect_filled(
+            badge_rect,
+            egui::CornerRadius::same(4),
+            Color32::from_black_alpha(200),
+        );
+        painter.galley(
+            badge_rect.center() - galley.size() / 2.0,
+            galley,
+            Color32::WHITE,
+        );
+    }
+    clicked
+}
+
+/// YouTube-style video card: 16:9 thumbnail with duration badge, title,
+/// channel row and compact meta. Returns true when clicked.
+fn draw_video_card(
+    ui: &mut egui::Ui,
+    video: &Video,
+    texture: Option<&egui::TextureHandle>,
+    width: f32,
+) -> bool {
+    let mut clicked = false;
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        clicked = draw_thumbnail(ui, video, texture, width);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let channel = if video.uploader.is_empty() {
+                "Unknown channel"
+            } else {
+                &video.uploader
+            };
+            draw_avatar(ui, channel, 30.0);
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                let title_resp = ui.add(
+                    egui::Label::new(RichText::new(video.title.as_str()).size(13.5).strong())
+                        .sense(egui::Sense::click()),
+                );
+                if title_resp.clicked() {
+                    clicked = true;
+                }
+                ui.label(
+                    RichText::new(channel)
+                        .size(11.5)
+                        .color(Color32::from_rgb(170, 170, 170)),
+                );
+                let mut meta = video.duration_label();
+                if let Some(views) = video.view_count {
+                    meta = format!("{} views", fmt_compact(views));
+                }
+                if let Some(ts) = video.timestamp {
+                    meta.push_str(&format!(" · {}", age_label(ts)));
+                }
+                ui.label(
+                    RichText::new(meta)
+                        .size(11.5)
+                        .color(Color32::from_rgb(170, 170, 170)),
+                );
+            });
+        });
+    });
+    clicked
 }
 
 pub struct FreeTubeApp {
@@ -108,6 +326,17 @@ pub struct FreeTubeApp {
     player: Option<PlayerSession>,
     /// Counter for unique mpv IPC socket paths.
     mpv_counter: u64,
+    /// YouTube-style layout state.
+    sidebar_collapsed: bool,
+    searched: bool,
+    watch: Option<Video>,
+    watch_queue: Vec<Video>,
+    /// Decoded thumbnail textures by video ID.
+    thumbnails: std::collections::HashMap<String, egui::TextureHandle>,
+    thumb_loading: std::collections::HashSet<String>,
+    thumb_failed: std::collections::HashSet<String>,
+    thumb_sender: Sender<(String, Result<Vec<u8>, String>)>,
+    thumb_receiver: Receiver<(String, Result<Vec<u8>, String>)>,
 }
 
 impl FreeTubeApp {
@@ -128,12 +357,36 @@ impl FreeTubeApp {
         visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
         visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
         cc.egui_ctx.set_visuals(visuals);
+        // Fallback font for icon glyphs (⌂ ▦ ↓ ▤ …) the bundled default
+        // font lacks. System DejaVu is present on Linux; silently skipped
+        // elsewhere (packaged font would be needed for other platforms).
+        {
+            let mut fonts = egui::FontDefinitions::default();
+            for (name, path) in [
+                ("dejavu", "/usr/share/fonts/TTF/DejaVuSans.ttf"),
+                ("dejavu-bold", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
+            ] {
+                if let Ok(bytes) = std::fs::read(path) {
+                    fonts.font_data.insert(
+                        name.into(),
+                        std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                    );
+                    fonts
+                        .families
+                        .entry(egui::FontFamily::Proportional)
+                        .or_default()
+                        .push(name.into());
+                }
+            }
+            cc.egui_ctx.set_fonts(fonts);
+        }
         cc.egui_ctx.style_mut(|style| {
             style.spacing.item_spacing = Vec2::new(8.0, 6.0);
             style.spacing.button_padding = Vec2::new(9.0, 5.0);
             style.visuals.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(46, 48, 56));
         });
 
+        let (thumb_tx, thumb_rx) = mpsc::channel();
         let settings = storage::load_settings();
         let download_directory_edit = settings.download_directory.clone();
         let (download_sender, download_receiver) = mpsc::channel();
@@ -181,6 +434,15 @@ impl FreeTubeApp {
             search_was_url: false,
             player: None,
             mpv_counter: 0,
+            sidebar_collapsed: false,
+            searched: false,
+            watch: None,
+            watch_queue: Vec::new(),
+            thumbnails: std::collections::HashMap::new(),
+            thumb_loading: std::collections::HashSet::new(),
+            thumb_failed: std::collections::HashSet::new(),
+            thumb_sender: thumb_tx,
+            thumb_receiver: thumb_rx,
         }
     }
 
@@ -622,7 +884,8 @@ impl FreeTubeApp {
         self.error_message = None;
     }
 
-    fn receive_background_events(&mut self) {
+    fn receive_background_events(&mut self, ctx: &egui::Context) {
+        self.receive_thumbnails(ctx);
         // `.as_ref().map(...)` materialises the result as an owned value
         // first, so the arms below may assign `self.*_receiver = None`.
         if let Some(version_result) = self.version_receiver.as_ref().map(Receiver::try_recv) {
@@ -666,6 +929,7 @@ impl FreeTubeApp {
                     // discard silently instead of clobbering current state.
                     if generation == self.search_generation {
                         self.videos = videos;
+                        self.searched = true;
                         self.busy = false;
                         self.status_message = format!("{} results", self.videos.len());
                         self.error_message = None;
@@ -913,6 +1177,114 @@ impl FreeTubeApp {
         }
     }
 
+    /// Queue thumbnail fetches for videos not yet loaded/loading/failed.
+    /// Bytes arrive on `thumb_receiver` and are decoded in
+    /// `receive_thumbnails`. Fetching uses `curl` (system tool, argv-only)
+    /// against allowlisted image hosts — no HTTP stack of our own.
+    fn request_thumbnails(&mut self, ctx: &egui::Context, items: &[(String, String)]) {
+        const MAX_INFLIGHT: usize = 24;
+        for (video_id, url) in items {
+            if self.thumb_loading.len() >= MAX_INFLIGHT {
+                break;
+            }
+            if url.is_empty()
+                || self.thumbnails.contains_key(video_id)
+                || self.thumb_loading.contains(video_id)
+                || self.thumb_failed.contains(video_id)
+            {
+                continue;
+            }
+            if !valid_thumbnail_url(url) {
+                self.thumb_failed.insert(video_id.clone());
+                continue;
+            }
+            self.thumb_loading.insert(video_id.clone());
+            let sender = self.thumb_sender.clone();
+            // Wake egui when the fetch lands: without this the app sleeps
+            // between events and completed downloads are never drained.
+            let repaint_ctx = ctx.clone();
+            let video_id = video_id.clone();
+            let url = url.clone();
+            thread::spawn(move || {
+                let result = std::process::Command::new("curl")
+                    .args([
+                        "-fsSL",
+                        "--max-time",
+                        "15",
+                        "--max-filesize",
+                        "2097152",
+                        &url,
+                    ])
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .map(|out| {
+                        if out.status.success() && !out.stdout.is_empty() {
+                            Ok(out.stdout)
+                        } else {
+                            Err(format!("curl exited with {}", out.status))
+                        }
+                    })
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                let _ = sender.send((video_id, result));
+                repaint_ctx.request_repaint();
+            });
+        }
+    }
+
+    fn receive_thumbnails(&mut self, ctx: &egui::Context) {
+        let mut arrived = false;
+        while let Ok((video_id, result)) = self.thumb_receiver.try_recv() {
+            self.thumb_loading.remove(&video_id);
+            arrived = true;
+            match result {
+                Ok(bytes) => {
+                    match decode_thumbnail(&bytes) {
+                        Some(image) => {
+                            let texture = ctx.load_texture(
+                                format!("thumb-{video_id}"),
+                                image,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            self.thumbnails.insert(video_id, texture);
+                        }
+                        None => {
+                            eprintln!("freetube-native: thumbnail decode failed for {video_id} ({} bytes)", bytes.len());
+                            self.thumb_failed.insert(video_id);
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("freetube-native: thumbnail fetch failed for {video_id}: {error}");
+                    self.thumb_failed.insert(video_id);
+                }
+            }
+        }
+        if arrived {
+            ctx.request_repaint();
+        }
+    }
+
+    fn open_watch(&mut self, video: Video, queue: Vec<Video>) {
+        self.watch = Some(video.clone());
+        self.watch_queue = queue;
+        self.current_tab = Tab::Watch;
+        self.play_video(&video);
+    }
+
+    /// Latest cached feed videos as owned `Video`s (newest first).
+    fn feed_snapshot(&self, limit: usize) -> Vec<Video> {
+        let channel_ids = self.active_channel_ids();
+        let mut refs: Vec<&crate::model::FeedVideo> = Vec::new();
+        for id in &channel_ids {
+            if let Some(videos) = self.library.feed_cache.get(id) {
+                refs.extend(videos.iter());
+            }
+        }
+        refs.sort_by_key(|v| std::cmp::Reverse(v.published.unwrap_or(0)));
+        refs.truncate(limit);
+        refs.iter().map(|v| Video::from(*v)).collect()
+    }
+
     fn draw_player_panel(&mut self, ctx: &egui::Context) {
         let Some(session) = &mut self.player else {
             return;
@@ -983,77 +1355,229 @@ impl FreeTubeApp {
     }
 
     fn draw_header(&mut self, ctx: &egui::Context) {
+        let mut submit = false;
+        let mut go_feed = false;
+        let mut go_library = false;
+        let mut toggle_sidebar = false;
         egui::TopBottomPanel::top("header")
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(25, 27, 32))
-                    .inner_margin(egui::Margin::symmetric(16, 9)),
+                    .fill(Color32::from_rgb(15, 15, 15))
+                    .inner_margin(egui::Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("☰").size(16.0))
+                                .fill(Color32::TRANSPARENT),
+                        )
+                        .clicked()
+                    {
+                        toggle_sidebar = true;
+                    }
+                    ui.add_space(4.0);
+                    // Logo: red play badge + wordmark.
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(255, 0, 51))
+                        .corner_radius(egui::CornerRadius::same(5))
+                        .inner_margin(egui::Margin::symmetric(6, 3))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("▶").color(Color32::WHITE).size(11.0).strong());
+                        });
                     ui.label(
-                        RichText::new("▶")
-                            .size(24.0)
-                            .color(Color32::from_rgb(220, 60, 75)),
+                        RichText::new("FreeTube")
+                            .size(17.0)
+                            .strong()
+                            .color(Color32::from_rgb(241, 241, 241)),
                     );
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("FreeTube").size(21.0).strong());
-                        ui.label(
-                            RichText::new("NATIVE · RUST + yt-dlp")
-                                .size(9.0)
-                                .color(Color32::from_gray(145)),
-                        );
-                    });
-                    ui.add_space(28.0);
+                    ui.label(
+                        RichText::new("Native")
+                            .size(10.0)
+                            .color(Color32::from_gray(140)),
+                    );
+
+                    // Centered pill search (YouTube-style): input + attached button.
+                    let avail = ui.available_width();
+                    // Leave room for the right-hand group (~230px).
+                    let search_w = ((avail - 240.0) * 0.72).clamp(220.0, 560.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(search_w, 38.0),
+                        Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| {
+                            egui::Frame::default()
+                                .fill(Color32::from_rgb(18, 18, 18))
+                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
+                                .corner_radius(egui::CornerRadius::same(19))
+                                .inner_margin(egui::Margin::symmetric(14, 5))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let response = ui.add(
+                                            egui::TextEdit::singleline(&mut self.query)
+                                                .frame(false)
+                                                .hint_text("Search")
+                                                .desired_width(search_w - 130.0),
+                                        );
+                                        if response.lost_focus()
+                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                        {
+                                            submit = true;
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new("🔍")
+                                                    .fill(Color32::from_rgb(34, 34, 34)),
+                                            )
+                                            .clicked()
+                                        {
+                                            submit = true;
+                                        }
+                                    });
+                                });
+                        },
+                    );
+
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        // Avatar button -> Library.
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new("F").strong())
+                                    .fill(Color32::from_rgb(39, 39, 39)),
+                            )
+                            .clicked()
+                        {
+                            go_library = true;
+                        }
+                        if ui
+                            .add(egui::Button::new("🔔").fill(Color32::TRANSPARENT))
+                            .clicked()
+                        {
+                            go_feed = true;
+                        }
                         let version = self.yt_dlp_version.as_deref().unwrap_or("checking yt-dlp…");
                         ui.label(
-                            RichText::new(version)
-                                .size(11.0)
-                                .color(Color32::from_gray(145)),
-                        );
-                        ui.label(
-                            RichText::new("yt-dlp")
-                                .size(11.0)
-                                .color(Color32::from_gray(190)),
+                            RichText::new(format!("yt-dlp {version}"))
+                                .size(10.0)
+                                .color(Color32::from_gray(130)),
                         );
                     });
                 });
             });
+        if toggle_sidebar {
+            self.sidebar_collapsed = !self.sidebar_collapsed;
+        }
+        if go_feed {
+            self.current_tab = Tab::Feed;
+        }
+        if go_library {
+            self.current_tab = Tab::Library;
+            self.refresh_library_files();
+        }
+        if submit && !self.busy {
+            self.start_search();
+        }
     }
 
     fn draw_navigation(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("navigation")
+        let collapsed = self.sidebar_collapsed;
+        let width = if collapsed { 68.0 } else { 204.0 };
+        egui::SidePanel::left("sidebar")
+            .resizable(false)
+            .exact_width(width)
             .frame(
                 egui::Frame::default()
-                    .fill(Color32::from_rgb(20, 22, 26))
-                    .inner_margin(egui::Margin::symmetric(14, 6)),
+                    .fill(Color32::from_rgb(15, 15, 15))
+                    .inner_margin(egui::Margin::symmetric(8, 10)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    self.nav_button(ui, Tab::Search, "Search");
-                    self.nav_button(ui, Tab::Feed, "Subscriptions");
-                    self.nav_button(ui, Tab::Downloads, "Downloads");
-                    self.nav_button(ui, Tab::Library, "Library");
-                    self.nav_button(ui, Tab::Settings, "Settings");
+                ui.vertical(|ui| {
+                    self.sidebar_item(ui, Tab::Search, "⌂", "Home");
+                    self.sidebar_item(ui, Tab::Feed, "▦", "Subscriptions");
+                    self.sidebar_item(ui, Tab::Downloads, "↓", "Downloads");
+                    self.sidebar_item(ui, Tab::Library, "▤", "Library");
+                    ui.separator();
+                    self.sidebar_item(ui, Tab::Settings, "⚙", "Settings");
+                    if !collapsed {
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new(format!(
+                                "{} subscriptions · {} playlists",
+                                self.library.subscriptions.len(),
+                                self.library.playlists.len()
+                            ))
+                            .size(10.0)
+                            .color(Color32::from_gray(120)),
+                        );
+                    }
                 });
             });
     }
 
-    fn nav_button(&mut self, ui: &mut egui::Ui, tab: Tab, label: &str) {
-        let selected = self.current_tab == tab;
-        let text = if selected {
-            RichText::new(label).strong().color(Color32::WHITE)
-        } else {
-            RichText::new(label).color(Color32::from_gray(165))
-        };
-        let response = ui.add(egui::Button::new(text).fill(if selected {
-            Color32::from_rgb(145, 37, 50)
+    fn sidebar_item(&mut self, ui: &mut egui::Ui, tab: Tab, icon: &str, label: &str) {
+        let collapsed = self.sidebar_collapsed;
+        let selected =
+            self.current_tab == tab || (tab == Tab::Search && self.current_tab == Tab::Watch);
+        let fill = if selected {
+            Color32::from_rgb(39, 39, 39)
         } else {
             Color32::TRANSPARENT
-        }));
-        if response.clicked() {
+        };
+        let clicked = if collapsed {
+            let mut clicked = false;
+            ui.vertical_centered(|ui| {
+                if ui
+                    .add_sized(
+                        [48.0, 30.0],
+                        egui::Button::new(RichText::new(icon).size(16.0)).fill(fill),
+                    )
+                    .clicked()
+                {
+                    clicked = true;
+                }
+                ui.label(
+                    RichText::new(label)
+                        .size(9.0)
+                        .color(Color32::from_gray(180)),
+                );
+            });
+            clicked
+        } else {
+            // Left-aligned row (Button centres its text): custom paint.
+            let (rect, response) = ui.allocate_exact_size(
+                egui::Vec2::new(ui.available_width(), 36.0),
+                egui::Sense::click(),
+            );
+            let painter = ui.painter().clone();
+            if selected || response.hovered() {
+                painter.rect_filled(rect, egui::CornerRadius::same(10), fill);
+            }
+            let font = egui::FontId::proportional(13.0);
+            let text_color = Color32::from_rgb(241, 241, 241);
+            let icon_galley = painter.layout_no_wrap(icon.to_owned(), font.clone(), text_color);
+            painter.galley(
+                egui::pos2(
+                    rect.left() + 12.0,
+                    rect.center().y - icon_galley.size().y / 2.0,
+                ),
+                icon_galley,
+                text_color,
+            );
+            let label_galley = painter.layout_no_wrap(label.to_owned(), font, text_color);
+            painter.galley(
+                egui::pos2(
+                    rect.left() + 40.0,
+                    rect.center().y - label_galley.size().y / 2.0,
+                ),
+                label_galley,
+                text_color,
+            );
+            response.clicked()
+        };
+        if clicked {
             self.current_tab = tab;
+            if tab == Tab::Search {
+                self.searched = false;
+            }
             // The one place a directory scan is warranted: entering the tab.
             if tab == Tab::Library {
                 self.refresh_library_files();
@@ -1061,165 +1585,271 @@ impl FreeTubeApp {
         }
     }
 
-    fn draw_search(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(8.0);
-        ui.label(RichText::new("Discover videos").size(19.0).strong());
-        ui.label(
-            RichText::new(
-                "Search YouTube or paste a video URL. Results are resolved through yt-dlp.",
-            )
-            .size(12.0)
-            .color(Color32::from_gray(155)),
-        );
-        ui.add_space(16.0);
+    /// YouTube-style responsive card grid. Returns the clicked video.
+    fn draw_video_grid(&self, ui: &mut egui::Ui, videos: &[Video]) -> Option<Video> {
+        let avail = ui.available_width();
+        let cols = ((avail / 300.0) as usize).clamp(1, 5);
+        let gap = 16.0;
+        let card_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(170.0);
+        let mut clicked = None;
+        for chunk in videos.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for video in chunk {
+                    let texture = self.thumbnails.get(&video.id);
+                    if draw_video_card(ui, video, texture, card_w) {
+                        clicked = Some(video.clone());
+                    }
+                }
+            });
+            ui.add_space(18.0);
+        }
+        clicked
+    }
 
-        let mut submit = false;
+    fn queue_thumbnails(&mut self, ctx: &egui::Context, videos: &[Video]) {
+        let items: Vec<(String, String)> = videos
+            .iter()
+            .map(|v| (v.id.clone(), v.thumbnail.clone().unwrap_or_default()))
+            .collect();
+        self.request_thumbnails(ctx, &items);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn search_row_texts(
+        &mut self,
+        ui: &mut egui::Ui,
+        video: &Video,
+        index: usize,
+        open_index: &mut Option<usize>,
+        download_index: &mut Option<usize>,
+        list_index: &mut Option<usize>,
+        subscribe_index: &mut Option<usize>,
+    ) {
+        let title_resp = ui.add(
+            egui::Label::new(RichText::new(video.title.as_str()).size(16.0).strong())
+                .sense(egui::Sense::click()),
+        );
+        if title_resp.clicked() {
+            *open_index = Some(index);
+        }
+        let views = video
+            .view_count
+            .map(|n| format!("{} views", fmt_compact(n)))
+            .unwrap_or_else(|| "views unavailable".to_owned());
+        let age = video.timestamp.map(age_label).unwrap_or_default();
+        let meta = if age.is_empty() {
+            views
+        } else {
+            format!("{views} · {age}")
+        };
+        ui.label(
+            RichText::new(meta)
+                .size(12.0)
+                .color(Color32::from_rgb(170, 170, 170)),
+        );
+        ui.add_space(4.0);
+        let channel = if video.uploader.is_empty() {
+            "Unknown channel"
+        } else {
+            video.uploader.as_str()
+        };
         ui.horizontal(|ui| {
-            let response = ui.add_sized(
-                [ui.available_width() - 100.0, 36.0],
-                egui::TextEdit::singleline(&mut self.query)
-                    .hint_text("Search videos or paste a YouTube URL…"),
+            draw_avatar(ui, channel, 22.0);
+            ui.label(
+                RichText::new(channel)
+                    .size(12.0)
+                    .color(Color32::from_rgb(170, 170, 170)),
             );
-            if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
-                submit = true;
+        });
+        if !video.chapters.is_empty() || !video.caption_languages.is_empty() {
+            let mut extra = Vec::new();
+            if !video.chapters.is_empty() {
+                extra.push(format!("{} chapters", video.chapters.len()));
             }
-            if ui
-                .add_sized(
-                    [88.0, 36.0],
-                    egui::Button::new(if self.busy { "Searching…" } else { "Search" }),
-                )
-                .clicked()
-            {
-                submit = true;
+            if !video.caption_languages.is_empty() {
+                extra.push(format!(
+                    "Captions: {}",
+                    video
+                        .caption_languages
+                        .iter()
+                        .take(4)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            ui.label(
+                RichText::new(extra.join(" · "))
+                    .size(12.0)
+                    .color(Color32::from_rgb(170, 170, 170)),
+            );
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.small_button("▶ Watch").clicked() {
+                *open_index = Some(index);
+            }
+            if ui.small_button("Download").clicked() {
+                *download_index = Some(index);
+            }
+            if ui.small_button("+ List").clicked() {
+                *list_index = Some(index);
+            }
+            let already = video
+                .channel_id
+                .as_ref()
+                .is_some_and(|cid| self.library.subscriptions.iter().any(|c| &c.id == cid));
+            if video.channel_id.is_some() && !already && ui.small_button("Subscribe").clicked() {
+                *subscribe_index = Some(index);
             }
         });
-        if submit && !self.busy {
-            self.start_search();
-        }
+    }
 
-        ui.add_space(16.0);
+    fn draw_search(&mut self, ui: &mut egui::Ui) {
         if self.busy {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Fetching search results with yt-dlp…");
+                ui.label("Searching YouTube via yt-dlp…");
             });
+            ui.add_space(10.0);
+        }
+        if !self.searched {
+            // Home: topic chips + recommended grid (latest subscription
+            // videos when available — the cache we already maintain).
+            let mut go_feed = false;
+            let mut go_downloads = false;
+            ui.horizontal(|ui| {
+                let chip = |ui: &mut egui::Ui, label: &str, selected: bool| -> bool {
+                    ui.add(
+                        egui::Button::new(RichText::new(label).size(12.0))
+                            .fill(if selected {
+                                Color32::from_rgb(241, 241, 241)
+                            } else {
+                                Color32::from_rgb(39, 39, 39)
+                            })
+                            .corner_radius(egui::CornerRadius::same(8)),
+                    )
+                    .clicked()
+                };
+                chip(ui, "All", true);
+                if chip(ui, "Subscriptions", false) {
+                    go_feed = true;
+                }
+                if chip(ui, "Downloads", false) {
+                    go_downloads = true;
+                }
+                ui.label(
+                    RichText::new("Latest from your subscriptions")
+                        .size(11.0)
+                        .color(Color32::from_gray(140)),
+                );
+            });
+            if go_feed {
+                self.current_tab = Tab::Feed;
+                return;
+            }
+            if go_downloads {
+                self.current_tab = Tab::Downloads;
+                return;
+            }
+            ui.add_space(12.0);
+            let snapshot = self.feed_snapshot(24);
+            self.queue_thumbnails(ui.ctx(), &snapshot);
+            if snapshot.is_empty() {
+                ui.label(
+                    RichText::new("Search for videos above, or import your legacy FreeTube data (Settings) to fill Home with your subscriptions.")
+                        .color(Color32::from_gray(160))
+                        .size(13.0),
+                );
+            } else if let Some(video) = self.draw_video_grid(ui, &snapshot) {
+                self.open_watch(video, snapshot);
+            }
+            return;
         }
 
-        // Borrow by index and act after the loop: cloning the whole result
-        // list every frame (egui redraws continuously) is pure allocation
-        // churn for a list that only changes once per search.
-        let mut play_index: Option<usize> = None;
+        // Search results: YouTube-style wide rows.
+        let snapshot = self.videos.clone();
+        self.queue_thumbnails(ui.ctx(), &snapshot);
+        let mut open_index: Option<usize> = None;
         let mut download_index: Option<usize> = None;
         let mut list_index: Option<usize> = None;
         let mut subscribe_index: Option<usize> = None;
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for index in 0..self.videos.len() {
-                    let video = &self.videos[index];
-                    egui::Frame::group(ui.style())
-                        .fill(Color32::from_rgb(25, 26, 31))
-                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(40, 42, 48)))
-                        .inner_margin(egui::Margin::symmetric(12, 8))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.allocate_ui_with_layout(
-                                    Vec2::new(ui.available_width() - 330.0, 54.0),
-                                    Layout::top_down(Align::Min),
-                                    |ui| {
-                                        ui.label(
-                                            RichText::new(video.title.as_str()).size(13.0).strong(),
-                                        );
-                                        ui.add_space(2.0);
-                                        let uploader = if video.uploader.is_empty() {
-                                            "Unknown channel"
-                                        } else {
-                                            video.uploader.as_str()
-                                        };
-                                        // Single compact metadata line:
-                                        // channel · duration · views · chapters · captions
-                                        let mut meta =
-                                            format!("{uploader} · {}", video.duration_label());
-                                        if let Some(views) = video.view_count {
-                                            meta.push_str(&format!(" · {views} views"));
-                                        }
-                                        if !video.chapters.is_empty() {
-                                            meta.push_str(&format!(
-                                                " · {} chapters",
-                                                video.chapters.len()
-                                            ));
-                                        }
-                                        if !video.caption_languages.is_empty() {
-                                            let langs: Vec<&str> = video
-                                                .caption_languages
-                                                .iter()
-                                                .take(4)
-                                                .map(String::as_str)
-                                                .collect();
-                                            meta.push_str(&format!(" · CC {}", langs.join(", ")));
-                                        }
-                                        ui.label(
-                                            RichText::new(meta)
-                                                .size(10.5)
-                                                .color(Color32::from_gray(145)),
-                                        );
-                                    },
+                for (index, video) in snapshot.iter().enumerate() {
+                    let row_w = ui.available_width();
+                    if row_w < 680.0 {
+                        // Narrow window: stack thumbnail over text (YouTube mobile style).
+                        ui.vertical(|ui| {
+                            let clicked =
+                                draw_thumbnail(ui, video, self.thumbnails.get(&video.id), row_w);
+                            if clicked {
+                                open_index = Some(index);
+                            }
+                            ui.add_space(8.0);
+                            self.search_row_texts(
+                                ui,
+                                video,
+                                index,
+                                &mut open_index,
+                                &mut download_index,
+                                &mut list_index,
+                                &mut subscribe_index,
+                            );
+                        });
+                    } else {
+                        ui.horizontal(|ui| {
+                            let thumb_w = (ui.available_width() * 0.38).clamp(240.0, 360.0);
+                            let clicked =
+                                draw_thumbnail(ui, video, self.thumbnails.get(&video.id), thumb_w);
+                            if clicked {
+                                open_index = Some(index);
+                            }
+                            ui.add_space(12.0);
+                            ui.vertical(|ui| {
+                                ui.set_width(ui.available_width());
+                                self.search_row_texts(
+                                    ui,
+                                    video,
+                                    index,
+                                    &mut open_index,
+                                    &mut download_index,
+                                    &mut list_index,
+                                    &mut subscribe_index,
                                 );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.button("Download").clicked() {
-                                        download_index = Some(index);
-                                    }
-                                    if ui.button("Play").clicked() {
-                                        play_index = Some(index);
-                                    }
-                                    if ui.button("+ List").clicked() {
-                                        list_index = Some(index);
-                                    }
-                                    let already_subscribed =
-                                        video.channel_id.as_ref().is_some_and(|cid| {
-                                            self.library.subscriptions.iter().any(|c| &c.id == cid)
-                                        });
-                                    if video.channel_id.is_some()
-                                        && !already_subscribed
-                                        && ui.button("Subscribe").clicked()
-                                    {
-                                        subscribe_index = Some(index);
-                                    }
-                                });
                             });
                         });
-                    if index + 1 < self.videos.len() {
-                        ui.add_space(6.0);
                     }
-                }
-                if self.videos.is_empty() && !self.busy {
                     ui.add_space(14.0);
+                }
+                if snapshot.is_empty() && !self.busy {
                     ui.label(
-                        RichText::new("Search results will appear here.")
-                            .color(Color32::from_gray(130)),
+                        RichText::new("No results. Try different terms.")
+                            .color(Color32::from_gray(160)),
                     );
                 }
             });
+        if let Some(index) = open_index {
+            if let Some(video) = snapshot.get(index) {
+                let video = video.clone();
+                self.open_watch(video, snapshot.clone());
+            }
+        }
         if let Some(index) = download_index {
-            if let Some(video) = self.videos.get(index).cloned() {
+            if let Some(video) = snapshot.get(index).cloned() {
                 self.start_download(video);
             }
         }
-        if let Some(index) = play_index {
-            // Clone only the single clicked video (for record_history)
-            // instead of the whole result list every frame.
-            if let Some(video) = self.videos.get(index).cloned() {
-                self.play_video(&video);
-            }
-        }
         if let Some(index) = list_index {
-            if let Some(video) = self.videos.get(index).cloned() {
+            if let Some(video) = snapshot.get(index).cloned() {
                 self.add_to_favorites(&video);
             }
         }
         if let Some(index) = subscribe_index {
-            if let Some(video) = self.videos.get(index).cloned() {
-                if let Some(channel_id) = video.channel_id {
+            if let Some(video) = snapshot.get(index).cloned() {
+                if let Some(channel_id) = video.channel_id.clone() {
                     let name = if video.uploader.is_empty() {
                         channel_id.clone()
                     } else {
@@ -1232,7 +1862,12 @@ impl FreeTubeApp {
     }
 
     fn draw_feed(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Subscription feed").size(19.0).strong());
+        ui.label(
+            RichText::new("Subscriptions")
+                .size(19.0)
+                .strong()
+                .color(Color32::from_rgb(241, 241, 241)),
+        );
         let profile_name = self
             .library
             .active_profile(&self.settings.active_profile)
@@ -1245,18 +1880,18 @@ impl FreeTubeApp {
                 profile_name
             ))
             .size(12.0)
-            .color(Color32::from_gray(155)),
+            .color(Color32::from_gray(160)),
         );
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         let refreshing = self.feed_receiver.is_some();
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!refreshing, egui::Button::new("Refresh feeds"))
+                .add_enabled(!refreshing, egui::Button::new("↻ Refresh feeds"))
                 .clicked()
             {
                 self.start_feed_refresh();
             }
-            if refreshing && ui.button("Cancel refresh").clicked() {
+            if refreshing && ui.button("Cancel").clicked() {
                 if let Some(cancel) = &self.feed_cancel {
                     cancel.store(true, Ordering::Relaxed);
                 }
@@ -1266,113 +1901,377 @@ impl FreeTubeApp {
                 ui.label(
                     RichText::new(&self.feed_status)
                         .size(11.0)
-                        .color(Color32::from_gray(155)),
+                        .color(Color32::from_gray(160)),
                 );
             }
             if refreshing {
                 ui.spinner();
             }
         });
-        ui.add_space(14.0);
+        ui.add_space(12.0);
 
-        // Aggregate references (no per-frame string clones), newest first.
-        let channel_ids = self.active_channel_ids();
-        let mut feed: Vec<&crate::model::FeedVideo> = Vec::new();
-        for id in &channel_ids {
-            if let Some(videos) = self.library.feed_cache.get(id) {
-                feed.extend(videos.iter());
+        let snapshot = self.feed_snapshot(60);
+        self.queue_thumbnails(ui.ctx(), &snapshot);
+        if snapshot.is_empty() {
+            ui.label(
+                RichText::new("No cached feed videos yet. Import legacy FreeTube data (Settings) or press “Refresh feeds”.")
+                    .color(Color32::from_gray(160)),
+            );
+        } else if let Some(video) = self.draw_video_grid(ui, &snapshot) {
+            self.open_watch(video, snapshot);
+        }
+    }
+
+    fn draw_watch(&mut self, ui: &mut egui::Ui) {
+        let Some(current) = self.watch.clone() else {
+            ui.label("Select a video from Home, Search, or Subscriptions.");
+            if ui.button("← Back to Home").clicked() {
+                self.current_tab = Tab::Search;
+                self.searched = false;
+            }
+            return;
+        };
+        self.queue_thumbnails(ui.ctx(), std::slice::from_ref(&current));
+        let queue: Vec<Video> = self
+            .watch_queue
+            .iter()
+            .filter(|v| v.id != current.id)
+            .cloned()
+            .collect();
+        self.queue_thumbnails(ui.ctx(), &queue);
+
+        let playing_this = self
+            .player
+            .as_ref()
+            .is_some_and(|s| s.video_id == current.id);
+        let subscribed = current
+            .channel_id
+            .as_ref()
+            .is_some_and(|cid| self.library.subscriptions.iter().any(|c| &c.id == cid));
+
+        let mut back = false;
+        let mut play = false;
+        let mut download = false;
+        let mut list = false;
+        let mut share = false;
+        let mut toggle_subscribe = false;
+        let mut open_id: Option<String> = None;
+
+        if ui.small_button("← Back").clicked() {
+            back = true;
+        }
+        ui.add_space(6.0);
+        let avail = ui.available_width();
+        let left_w = avail * 0.67;
+        ui.horizontal(|ui| {
+            // Main column: player area, title, channel/action row, description.
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(left_w, ui.available_height()),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(left_w);
+                    let thumb_h = left_w * 9.0 / 16.0;
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::Vec2::new(left_w, thumb_h),
+                        egui::Sense::hover(),
+                    );
+                    let painter = ui.painter().clone();
+                    painter.rect_filled(
+                        rect,
+                        egui::CornerRadius::same(12),
+                        Color32::from_rgb(31, 31, 31),
+                    );
+                    match self.thumbnails.get(&current.id) {
+                        Some(texture) => {
+                            painter.image(
+                                texture.id(),
+                                rect,
+                                egui::Rect::from_min_max(
+                                    egui::pos2(0.0, 0.0),
+                                    egui::pos2(1.0, 1.0),
+                                ),
+                                Color32::WHITE,
+                            );
+                        }
+                        None => {
+                            let galley = painter.layout_no_wrap(
+                                "▶".to_owned(),
+                                egui::FontId::proportional(48.0),
+                                Color32::from_gray(130),
+                            );
+                            painter.galley(
+                                rect.center() - galley.size() / 2.0,
+                                galley,
+                                Color32::from_gray(130),
+                            );
+                        }
+                    }
+                    if playing_this {
+                        ui.put(
+                            egui::Rect::from_center_size(
+                                rect.center(),
+                                egui::Vec2::new(360.0, 36.0),
+                            ),
+                            egui::Label::new(
+                                RichText::new("▶ Now playing in mpv — controls in the bar below")
+                                    .strong()
+                                    .color(Color32::WHITE)
+                                    .background_color(Color32::from_black_alpha(180)),
+                            ),
+                        );
+                    } else if ui
+                        .put(
+                            egui::Rect::from_center_size(
+                                rect.center(),
+                                egui::Vec2::new(110.0, 38.0),
+                            ),
+                            egui::Button::new("▶ Play"),
+                        )
+                        .clicked()
+                    {
+                        play = true;
+                    }
+
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(current.title.as_str())
+                            .size(17.0)
+                            .strong()
+                            .color(Color32::from_rgb(241, 241, 241)),
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        let channel = if current.uploader.is_empty() {
+                            "Unknown channel"
+                        } else {
+                            current.uploader.as_str()
+                        };
+                        draw_avatar(ui, channel, 36.0);
+                        ui.add_space(6.0);
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(channel).size(14.0).strong());
+                            let sub_meta = match (current.view_count, current.timestamp) {
+                                (Some(v), Some(ts)) => {
+                                    format!("{} views · {}", fmt_compact(v), age_label(ts))
+                                }
+                                (Some(v), None) => format!("{} views", fmt_compact(v)),
+                                _ => current.duration_label(),
+                            };
+                            ui.label(
+                                RichText::new(sub_meta)
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(170, 170, 170)),
+                            );
+                        });
+                        ui.add_space(16.0);
+                        if current.channel_id.is_some() {
+                            let (label, bg, fg) = if subscribed {
+                                (
+                                    "Subscribed ✓",
+                                    Color32::from_rgb(39, 39, 39),
+                                    Color32::from_rgb(241, 241, 241),
+                                )
+                            } else {
+                                (
+                                    "Subscribe",
+                                    Color32::from_rgb(241, 241, 241),
+                                    Color32::BLACK,
+                                )
+                            };
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new(label).color(fg).strong())
+                                        .fill(bg),
+                                )
+                                .clicked()
+                            {
+                                toggle_subscribe = true;
+                            }
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let pill = |ui: &mut egui::Ui, label: &str| -> bool {
+                                ui.add(
+                                    egui::Button::new(RichText::new(label).size(12.0))
+                                        .fill(Color32::from_rgb(39, 39, 39))
+                                        .corner_radius(egui::CornerRadius::same(16)),
+                                )
+                                .clicked()
+                            };
+                            if pill(ui, "Share") {
+                                share = true;
+                            }
+                            if pill(ui, "+ List") {
+                                list = true;
+                            }
+                            if pill(ui, "⬇ Download") {
+                                download = true;
+                            }
+                        });
+                    });
+                    ui.add_space(12.0);
+                    // Description card.
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(39, 39, 39))
+                        .corner_radius(egui::CornerRadius::same(12))
+                        .inner_margin(egui::Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.set_width(left_w - 24.0);
+                            let mut head = current.duration_label();
+                            if let Some(v) = current.view_count {
+                                head = format!("{} views", fmt_compact(v));
+                            }
+                            if let Some(ts) = current.timestamp {
+                                head.push_str(&format!(" · {}", age_label(ts)));
+                            }
+                            ui.label(RichText::new(head).strong().size(12.5));
+                            if !current.chapters.is_empty() {
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("Chapters").strong().size(12.5));
+                                for ch in &current.chapters {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}  {}",
+                                            crate::player::format_time(ch.start),
+                                            ch.title
+                                        ))
+                                        .size(12.0)
+                                        .color(Color32::from_rgb(220, 220, 220)),
+                                    );
+                                }
+                            }
+                            if !current.caption_languages.is_empty() {
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Captions: {}",
+                                        current.caption_languages.join(", ")
+                                    ))
+                                    .size(12.0)
+                                    .color(Color32::from_rgb(220, 220, 220)),
+                                );
+                            }
+                            ui.label(
+                                RichText::new(current.display_url())
+                                    .size(11.0)
+                                    .color(Color32::from_rgb(140, 140, 140)),
+                            );
+                        });
+                },
+            );
+
+            ui.add_space(16.0);
+            // Up-next rail.
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(ui.available_width(), ui.available_height()),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.label(RichText::new("Up next").size(14.0).strong());
+                    ui.add_space(8.0);
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for video in &queue {
+                                ui.horizontal(|ui| {
+                                    let clicked = draw_thumbnail(
+                                        ui,
+                                        video,
+                                        self.thumbnails.get(&video.id),
+                                        168.0,
+                                    );
+                                    if clicked {
+                                        open_id = Some(video.id.clone());
+                                    }
+                                    ui.add_space(8.0);
+                                    ui.vertical(|ui| {
+                                        ui.set_width(ui.available_width());
+                                        let resp = ui.add(
+                                            egui::Label::new(
+                                                RichText::new(video.title.as_str())
+                                                    .size(13.0)
+                                                    .strong(),
+                                            )
+                                            .sense(egui::Sense::click()),
+                                        );
+                                        if resp.clicked() {
+                                            open_id = Some(video.id.clone());
+                                        }
+                                        let channel = if video.uploader.is_empty() {
+                                            "Unknown"
+                                        } else {
+                                            video.uploader.as_str()
+                                        };
+                                        ui.label(
+                                            RichText::new(channel)
+                                                .size(11.0)
+                                                .color(Color32::from_rgb(170, 170, 170)),
+                                        );
+                                        let meta = match (video.view_count, video.timestamp) {
+                                            (Some(v), Some(ts)) => {
+                                                format!("{} · {}", fmt_compact(v), age_label(ts))
+                                            }
+                                            _ => video.duration_label(),
+                                        };
+                                        ui.label(
+                                            RichText::new(meta)
+                                                .size(11.0)
+                                                .color(Color32::from_rgb(170, 170, 170)),
+                                        );
+                                    });
+                                });
+                                ui.add_space(10.0);
+                            }
+                            if queue.is_empty() {
+                                ui.label(
+                                    RichText::new(
+                                        "Nothing queued — play a video from Home or Subscriptions.",
+                                    )
+                                    .size(12.0)
+                                    .color(Color32::from_gray(160)),
+                                );
+                            }
+                        });
+                },
+            );
+        });
+
+        if back {
+            self.current_tab = Tab::Search;
+        }
+        if play {
+            self.play_video(&current);
+        }
+        if download {
+            self.start_download(current.clone());
+        }
+        if list {
+            self.add_to_favorites(&current);
+        }
+        if share {
+            ui.ctx().copy_text(current.display_url());
+            self.status_message = "Link copied to clipboard".to_owned();
+        }
+        if toggle_subscribe {
+            if let Some(cid) = current.channel_id.clone() {
+                if subscribed {
+                    if self.library.unsubscribe(&cid) {
+                        self.save_library_best_effort();
+                        self.status_message = "Unsubscribed".to_owned();
+                    }
+                } else {
+                    let name = if current.uploader.is_empty() {
+                        cid.clone()
+                    } else {
+                        current.uploader.clone()
+                    };
+                    self.subscribe(cid, name);
+                }
             }
         }
-        feed.sort_by_key(|v| std::cmp::Reverse(v.published.unwrap_or(0)));
-        feed.truncate(150);
-
-        let mut play_index: Option<usize> = None;
-        let mut download_index: Option<usize> = None;
-        let mut list_index: Option<usize> = None;
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (index, item) in feed.iter().enumerate() {
-                    egui::Frame::group(ui.style())
-                        .fill(Color32::from_rgb(25, 26, 31))
-                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(40, 42, 48)))
-                        .inner_margin(egui::Margin::symmetric(12, 8))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.allocate_ui_with_layout(
-                                    Vec2::new(ui.available_width() - 260.0, 46.0),
-                                    Layout::top_down(Align::Min),
-                                    |ui| {
-                                        ui.label(RichText::new(item.title.as_str()).size(13.0).strong());
-                                        ui.add_space(3.0);
-                                        let author = if item.author.is_empty() {
-                                            "Unknown channel"
-                                        } else {
-                                            item.author.as_str()
-                                        };
-                                        let views = item
-                                            .view_count
-                                            .map(|n| format!(" · {n} views"))
-                                            .unwrap_or_default();
-                                        ui.label(
-                                            RichText::new(format!("{author}{views}"))
-                                                .size(11.0)
-                                                .color(Color32::from_gray(155)),
-                                        );
-                                    },
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.button("Download").clicked() {
-                                        download_index = Some(index);
-                                    }
-                                    if ui.button("Play").clicked() {
-                                        play_index = Some(index);
-                                    }
-                                    if ui.button("+ List").clicked() {
-                                        list_index = Some(index);
-                                    }
-                                });
-                            });
-                        });
-                    if index + 1 < feed.len() {
-                        ui.add_space(6.0);
-                    }
-                }
-                if feed.is_empty() {
-                    ui.label(
-                        RichText::new(
-                            "No cached feed videos yet. Import legacy FreeTube data (Settings) or press “Refresh feeds”.",
-                        )
-                        .color(Color32::from_gray(130)),
-                    );
-                }
-            });
-
-        // Resolve the clicked row to an owned Video first: `feed` borrows
-        // `self.library`, so no &mut self call may happen while it is live.
-        enum FeedAction {
-            Play(Video),
-            Download(Video),
-            List(Video),
-        }
-        let action = if let Some(index) = play_index {
-            feed.get(index)
-                .map(|item| FeedAction::Play(Video::from(*item)))
-        } else if let Some(index) = download_index {
-            feed.get(index)
-                .map(|item| FeedAction::Download(Video::from(*item)))
-        } else if let Some(index) = list_index {
-            feed.get(index)
-                .map(|item| FeedAction::List(Video::from(*item)))
-        } else {
-            None
-        };
-        drop(feed);
-        match action {
-            Some(FeedAction::Play(video)) => self.play_video(&video),
-            Some(FeedAction::Download(video)) => self.start_download(video),
-            Some(FeedAction::List(video)) => self.add_to_favorites(&video),
-            None => {}
+        if let Some(id) = open_id {
+            if let Some(next) = queue.iter().find(|v| v.id == id).cloned() {
+                let q = self.watch_queue.clone();
+                self.open_watch(next, q);
+            }
         }
     }
 
@@ -1717,7 +2616,7 @@ impl FreeTubeApp {
 
 impl eframe::App for FreeTubeApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.receive_background_events();
+        self.receive_background_events(ctx);
         // Esc cancels an in-flight search. The worker thread keeps running
         // yt-dlp to completion (60s cap) but its reply is discarded via the
         // generation counter — the UI is responsive immediately.
@@ -1767,6 +2666,7 @@ impl eframe::App for FreeTubeApp {
             .show(ctx, |ui| match self.current_tab {
                 Tab::Search => self.draw_search(ui),
                 Tab::Feed => self.draw_feed(ui),
+                Tab::Watch => self.draw_watch(ui),
                 Tab::Downloads => self.draw_downloads(ui),
                 Tab::Library => self.draw_library(ui),
                 Tab::Settings => self.draw_settings(ui),
@@ -1781,5 +2681,57 @@ impl eframe::App for FreeTubeApp {
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(120));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{age_label, fmt_compact, valid_thumbnail_url};
+
+    #[test]
+    fn compact_counts_like_youtube() {
+        assert_eq!(fmt_compact(999), "999");
+        assert_eq!(fmt_compact(1_234), "1.2K");
+        assert_eq!(fmt_compact(12_345), "12K");
+        assert_eq!(fmt_compact(3_400_000), "3.4M");
+        assert_eq!(fmt_compact(1_100_000_000), "1.1B");
+    }
+
+    #[test]
+    fn relative_age_buckets() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert_eq!(age_label(now - 30), "1 minute ago");
+        assert_eq!(age_label(now - 5 * 3600), "5 hours ago");
+        assert_eq!(age_label(now - 3 * 86_400), "3 days ago");
+        assert_eq!(age_label(now - 90 * 86_400), "3 months ago");
+        assert_eq!(age_label(now + 3600), "1 minute ago"); // future clamps
+    }
+
+    #[test]
+    fn thumbnail_decode_roundtrip() {
+        use super::decode_thumbnail;
+        let mut png = Vec::new();
+        let img = image::RgbaImage::new(2, 2);
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let decoded = decode_thumbnail(&png).expect("png should decode");
+        assert_eq!(decoded.size, [2, 2]);
+        assert!(decode_thumbnail(b"not an image").is_none());
+    }
+
+    #[test]
+    fn thumbnail_hosts_are_allowlisted() {
+        assert!(valid_thumbnail_url(
+            "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
+        ));
+        assert!(valid_thumbnail_url("https://yt3.ggpht.com/abc"));
+        assert!(!valid_thumbnail_url("http://i.ytimg.com/vi/x.jpg"));
+        assert!(!valid_thumbnail_url("https://evil.example.com/x.jpg"));
+        assert!(!valid_thumbnail_url("https://i.ytimg.com:8443/x.jpg"));
+        assert!(!valid_thumbnail_url("not a url"));
     }
 }
