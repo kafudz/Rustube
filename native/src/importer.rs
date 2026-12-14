@@ -312,6 +312,7 @@ pub fn import_from(dir: &Path) -> Result<ImportData> {
                 .unwrap_or(0.0) as i64,
             duration: record.get("lengthSeconds").and_then(Value::as_f64),
             view_count: record.get("viewCount").and_then(Value::as_u64),
+            watch_progress: None,
         });
     }
     // Newest first, matching the legacy `History.find()` sort.

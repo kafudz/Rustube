@@ -1,6 +1,7 @@
 mod app;
 mod importer;
 mod model;
+mod player;
 mod storage;
 mod ytdlp;
 

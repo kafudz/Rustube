@@ -1,0 +1,318 @@
+//! Integrated mpv control over mpv's JSON IPC socket.
+//!
+//! The video surface is still mpv's own window (embedding via `--wid` only
+//! works on X11 and is brittle under Wayland), but playback is *combined*
+//! with this application: one persistent mpv process is spawned with
+//! `--input-ipc-server`, reused for every subsequent play (`loadfile`), and
+//! driven from an in-app control bar (play/pause, seek, volume, position).
+//! Position events feed watch-history progress recording — something the
+//! old fire-and-forget external launch could not do.
+//!
+//! Threading: the mpv process is owned by the caller (for kill/wait). One
+//! reader thread owns the read half and forwards parsed events over a
+//! channel; one writer thread owns the write half and serialises commands
+//! from a channel. The UI thread only touches channels.
+//!
+//! Unix only: mpv's Windows IPC uses named pipes, for which std has no
+//! stable client. `connect` returns an error there and callers fall back
+//! to launching mpv fire-and-forget.
+
+use serde_json::{json, Value};
+use std::{
+    io::{BufRead, BufReader, Write},
+    path::Path,
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+};
+
+#[derive(Debug, Clone)]
+pub enum PlayerEvent {
+    /// An observed property changed (`time-pos`, `duration`, `pause`, …).
+    Property { name: String, value: Value },
+    /// Playback reached the end of the current file.
+    Ended,
+    /// The IPC connection closed (mpv exited or was stopped).
+    Disconnected,
+}
+
+/// Handle used by the UI thread. Dropping it closes the command channel,
+/// which ends the writer thread; the reader ends when mpv closes the socket.
+pub struct PlayerHandle {
+    commands: Sender<String>,
+}
+
+impl PlayerHandle {
+    fn send(&self, line: String) {
+        let _ = self.commands.send(line);
+    }
+
+    pub fn loadfile(&self, url: &str) {
+        self.send(json!({"command": ["loadfile", url]}).to_string());
+    }
+
+    pub fn set_pause(&self, paused: bool) {
+        self.send(set_property("pause", json!(paused)));
+    }
+
+    pub fn seek_absolute(&self, seconds: f64) {
+        self.send(json!({"command": ["seek", seconds, "absolute"]}).to_string());
+    }
+
+    pub fn set_volume(&self, volume: i64) {
+        self.send(set_property("volume", json!(volume.clamp(0, 100))));
+    }
+
+    pub fn quit(&self) {
+        self.send(json!({"command": ["quit"]}).to_string());
+    }
+}
+
+fn set_property(name: &str, value: Value) -> String {
+    json!({"command": ["set_property", name, value]}).to_string()
+}
+
+fn observe_property(name: &str, id: u64) -> String {
+    json!({"command": ["observe_property", id, name]}).to_string()
+}
+
+/// Parse one IPC JSON line into an event. Returns `None` for command
+/// replies (`error`/`request_id` acknowledgements) and unrecognised lines.
+pub fn parse_event_line(line: &str) -> Option<PlayerEvent> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    match value.get("event")?.as_str()? {
+        "property-change" => Some(PlayerEvent::Property {
+            name: value.get("name")?.as_str()?.to_owned(),
+            value: value.get("data")?.clone(),
+        }),
+        "end-file" => {
+            // reason: eof | stop | quit | error | redirect
+            match value.get("reason").and_then(Value::as_str) {
+                Some("eof") => Some(PlayerEvent::Ended),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Connect to a running mpv's IPC socket, send the initial `loadfile` and
+/// property observers, and spawn reader/writer threads.
+/// Returns the handle plus the event receiver for the UI thread.
+#[cfg(unix)]
+pub fn connect(
+    ipc_path: &Path,
+    initial_url: &str,
+) -> anyhow::Result<(PlayerHandle, Receiver<PlayerEvent>)> {
+    use anyhow::Context;
+    use std::os::unix::net::UnixStream;
+
+    // mpv creates the socket shortly after launch; retry briefly.
+    let mut stream = None;
+    for _ in 0..40 {
+        match UnixStream::connect(ipc_path) {
+            Ok(s) => {
+                stream = Some(s);
+                break;
+            }
+            Err(_) => thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+    let stream = stream.context("could not connect to mpv IPC socket")?;
+    let writer_stream = stream
+        .try_clone()
+        .context("could not clone mpv IPC stream")?;
+
+    let (cmd_tx, cmd_rx) = mpsc::channel::<String>();
+    let (event_tx, event_rx) = mpsc::channel::<PlayerEvent>();
+
+    // Writer thread: owns the write half, drains the command channel.
+    thread::spawn(move || {
+        let mut writer = writer_stream;
+        for line in cmd_rx {
+            if writer.write_all(line.as_bytes()).is_err() || writer.write_all(b"\n").is_err() {
+                break;
+            }
+            let _ = writer.flush();
+        }
+    });
+
+    // Reader thread: owns the read half, forwards parsed events.
+    let reader_tx = event_tx.clone();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stream);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match reader.read_line(&mut line) {
+                Ok(0) => break,
+                Ok(_) => {
+                    if let Some(event) = parse_event_line(line.trim()) {
+                        if reader_tx.send(event).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = reader_tx.send(PlayerEvent::Disconnected);
+    });
+
+    let handle = PlayerHandle { commands: cmd_tx };
+    handle.loadfile(initial_url);
+    for (id, name) in [
+        (1, "time-pos"),
+        (2, "duration"),
+        (3, "pause"),
+        (4, "percent-pos"),
+    ] {
+        handle.send(observe_property(name, id));
+    }
+    Ok((handle, event_rx))
+}
+
+#[cfg(not(unix))]
+pub fn connect(
+    _ipc_path: &Path,
+    _initial_url: &str,
+) -> anyhow::Result<(PlayerHandle, Receiver<PlayerEvent>)> {
+    anyhow::bail!("mpv IPC control is not available on this platform")
+}
+
+/// Format seconds as `m:ss` or `h:mm:ss` for the player bar.
+pub fn format_time(seconds: f64) -> String {
+    if !seconds.is_finite() || seconds < 0.0 {
+        return "0:00".to_owned();
+    }
+    let total = seconds.round() as u64;
+    let h = total / 3600;
+    let m = (total % 3600) / 60;
+    let s = total % 60;
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_property_and_end_events() {
+        let ev =
+            parse_event_line(r#"{"event":"property-change","id":1,"name":"time-pos","data":12.5}"#);
+        assert!(matches!(ev, Some(PlayerEvent::Property { ref name, .. }) if name == "time-pos"));
+        let end = parse_event_line(r#"{"event":"end-file","reason":"eof"}"#);
+        assert!(matches!(end, Some(PlayerEvent::Ended)));
+        // stop/quit end-file and command replies are not Ended.
+        assert!(parse_event_line(r#"{"event":"end-file","reason":"quit"}"#).is_none());
+        assert!(parse_event_line(r#"{"request_id":0,"error":"success"}"#).is_none());
+        assert!(parse_event_line("not json").is_none());
+    }
+
+    #[test]
+    fn command_builders_serialise_expected_json() {
+        assert_eq!(
+            set_property("pause", json!(true)),
+            r#"{"command":["set_property","pause",true]}"#
+        );
+        assert_eq!(
+            observe_property("time-pos", 1),
+            r#"{"command":["observe_property",1,"time-pos"]}"#
+        );
+        assert_eq!(format_time(65.0), "1:05");
+        assert_eq!(format_time(3661.0), "1:01:01");
+        assert_eq!(format_time(-3.0), "0:00");
+    }
+
+    /// End-to-end over a real socket with a fake mpv: server reads the
+    /// loadfile + observers, replies with property events; client commands
+    /// arrive at the server verbatim.
+    #[cfg(unix)]
+    #[test]
+    fn ipc_roundtrip_with_fake_mpv_server() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(format!("freetube-player-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("mpv.sock");
+        let _ = std::fs::remove_file(&sock);
+
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let server_done = Arc::new(AtomicBool::new(false));
+        let server_done2 = server_done.clone();
+        let server_thread = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            use std::io::BufRead as _;
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut received: Vec<String> = Vec::new();
+            // loadfile + 4 observers, then one client command.
+            let mut line = String::new();
+            for _ in 0..6 {
+                line.clear();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                received.push(line.trim().to_owned());
+            }
+            stream
+                .write_all(b"{\"event\":\"property-change\",\"id\":2,\"name\":\"duration\",\"data\":212.0}\n")
+                .unwrap();
+            stream
+                .write_all(b"{\"event\":\"property-change\",\"id\":1,\"name\":\"time-pos\",\"data\":5.0}\n")
+                .unwrap();
+            server_done2.store(true, Ordering::Relaxed);
+            // Return (closing the socket) rather than blocking on a read:
+            // the client's reader thread holds its half open, so waiting
+            // for client EOF here would deadlock.
+            received
+        });
+
+        let (handle, events) =
+            connect(&sock, "https://www.youtube.com/watch?v=dQw4w9WgXcQ").unwrap();
+        handle.set_pause(true);
+
+        let mut saw_duration = false;
+        let mut saw_position = false;
+        for _ in 0..10 {
+            match events.recv_timeout(std::time::Duration::from_secs(2)) {
+                Ok(PlayerEvent::Property { name, value }) if name == "duration" => {
+                    assert_eq!(value, json!(212.0));
+                    saw_duration = true;
+                }
+                Ok(PlayerEvent::Property { name, .. }) if name == "time-pos" => {
+                    saw_position = true;
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+            if saw_duration && saw_position {
+                break;
+            }
+        }
+        assert!(saw_duration && saw_position, "missing property events");
+
+        // Drop the client first so the server's blocking read sees EOF
+        // and the thread can finish (joining before this deadlocks).
+        drop(handle);
+        let received = server_thread.join().unwrap();
+        assert!(
+            received.iter().any(|l| l.contains("loadfile")),
+            "{received:?}"
+        );
+        assert!(
+            received.iter().any(|l| l.contains("observe_property")),
+            "{received:?}"
+        );
+        assert!(
+            received
+                .iter()
+                .any(|l| l.contains("\"set_property\",\"pause\",true")),
+            "{received:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

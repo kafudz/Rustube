@@ -103,6 +103,21 @@ impl LibraryState {
             .or_else(|| self.profiles.first())
     }
 
+    /// Update the watch progress of an existing history entry.
+    /// Returns true if the entry exists.
+    pub fn update_watch_progress(&mut self, video_id: &str, seconds: f64) -> bool {
+        if !seconds.is_finite() || seconds < 0.0 {
+            return false;
+        }
+        match self.history.iter_mut().find(|h| h.video_id == video_id) {
+            Some(entry) => {
+                entry.watch_progress = Some(seconds);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Record a search query (newest first, de-duplicated, capped).
     pub fn record_search(&mut self, query: &str, now_ms: i64) {
         let query = query.trim();
@@ -288,6 +303,19 @@ mod library_tests {
         assert!(lib.add_to_playlist("favorites", video.clone()));
         assert!(!lib.add_to_playlist("favorites", video));
         assert!(!lib.add_to_playlist("missing", PlaylistVideo::default()));
+    }
+
+    #[test]
+    fn watch_progress_updates_existing_entry_only() {
+        let mut lib = LibraryState::default();
+        lib.history.push(HistoryEntry {
+            video_id: "v1".into(),
+            ..Default::default()
+        });
+        assert!(lib.update_watch_progress("v1", 42.5));
+        assert_eq!(lib.history[0].watch_progress, Some(42.5));
+        assert!(!lib.update_watch_progress("missing", 1.0));
+        assert!(!lib.update_watch_progress("v1", f64::NAN));
     }
 
     #[test]

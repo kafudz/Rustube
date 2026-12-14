@@ -158,6 +158,10 @@ pub struct HistoryEntry {
     pub duration: Option<f64>,
     #[serde(default)]
     pub view_count: Option<u64>,
+    /// Playback position in seconds, reported by the integrated mpv IPC
+    /// player. `None` for imported entries and external launches.
+    #[serde(default)]
+    pub watch_progress: Option<f64>,
 }
 
 impl Video {

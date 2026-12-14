@@ -7,7 +7,7 @@ This directory contains the first native Rust implementation. It does not embed 
 - YouTube search through `yt-dlp` (`ytsearch` support), with a 60s timeout and cancellable (Esc) searches.
 - Video metadata parsing from `yt-dlp` JSON output (including view counts and channel IDs when available).
 - Background downloads with progress reporting (progress is read from yt-dlp's stdout — see a note in `src/ytdlp.rs`), duplicate-download protection, and per-task cancellation.
-- Playback handoff to `mpv` with `--hwdec=auto-safe` and a format selector that prefers H.264 at or below the configured maximum height, so Intel iGPUs without AV1/VP9 hardware decode avoid software-decoding an 8K stream.
+- Playback via one persistent `mpv` process combined into the app over its IPC socket: in-app player bar (play/pause, seek slider, volume, time), reused across plays, with watch-progress recorded to history. `--hwdec=auto-safe` and a format selector prefer H.264 at or below the configured maximum height, so Intel iGPUs without AV1/VP9 hardware decode avoid software-decoding an 8K stream. (The video surface is still mpv's window — see the player decision in MIGRATION_STATUS.md.)
 - Local download library view, read-only NeDB import of all six legacy stores — subscriptions, profiles, playlists, watch history, search history, subscription feed cache, plus `defaultQuality`/`defaultProfile` settings (Settings → *Import legacy subscriptions & history*) — local history/search recording, subscribe/unsubscribe and add-to-playlist actions, a subscription feed view backed by the cache with on-demand yt-dlp refresh (one call per channel, cancellable), optional SponsorBlock marking, and persistent settings (download directory, maximum height, SponsorBlock, active profile).
 - Native desktop UI built with `eframe`/`egui`.
 
@@ -31,7 +31,7 @@ This is an incremental rewrite, not yet a feature-complete replacement for the l
 | Invidious backend | Not ported |
 | DeArrow | Not ported |
 | Comments and community posts | Not ported |
-| Picture-in-picture and integrated player | Not ported (mpv external by decision — see MIGRATION_STATUS.md) |
+| Picture-in-picture and embedded video surface | Not ported (mpv window, IPC-combined controls — see MIGRATION_STATUS.md) |
 | Legacy NeDB import | Implemented for all six stores; read-only, legacy files untouched |
 
 ## Dependencies

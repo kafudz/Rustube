@@ -10,7 +10,7 @@ This is a staged rewrite of the existing FreeTube application. The native code i
 | Electron preload and renderer IPC (`src/preload/`, main IPC handlers) | In-process Rust state and worker channels | Search, download, import, and feed-refresh workers use Rust channels; legacy IPC contracts are not ported |
 | Vue renderer (`src/renderer/`) | `egui` desktop interface | Search, Subscriptions (feed), Downloads, Library, and Settings screens implemented |
 | `youtubei.js` local extractor and optional Invidious API | `yt-dlp` subprocess interface (`native/src/ytdlp.rs`) | Search, URL metadata (incl. chapters/captions for single videos), channel feeds, and downloads implemented |
-| Shaka video player | `mpv` launched as an external player using its `yt-dlp` hook | External playback only; decided for now (see "Player decision"); no embedded player or in-app controls |
+| Shaka video player | One persistent `mpv` process controlled over its JSON IPC socket, video in mpv's window | Integrated control bar (play/pause/seek/volume), watch-progress recording; surface not embedded (see "Player decision") |
 | NeDB settings and application stores | Rust persistence layer (`native/src/storage.rs`) + read-only NeDB replay importer (`native/src/importer.rs`) | Settings JSON + `library.json` v2 (subscriptions, profiles, playlists, history, search history, feed cache); importer covers all six legacy stores, validated against real legacy data files |
 
 ## Important legacy data stores
@@ -30,11 +30,11 @@ Validation against copies of one real legacy installation: 58 subscriptions, 1 p
 
 ## Feature gaps to close before replacement
 
-Export/import of the native format, Invidious support, DeArrow, comments, community posts, trending feeds, PiP, keyboard shortcuts beyond Esc-cancel, localization, theming, an integrated player, playlist creation/editing UI (imported playlists are listed and videos can be added to Favorites, but not created/renamed/reordered), and channel pages are not yet implemented. SponsorBlock now exists as an opt-in yt-dlp `--sponsorblock-mark` toggle (downloads + mpv); captions/chapters are parsed and summarised for URL-resolved videos but there is no caption rendering (playback is external mpv). Watch progress cannot be recorded while playback is external mpv; history records the open event only.
+Export/import of the native format, Invidious support, DeArrow, comments, community posts, trending feeds, PiP, keyboard shortcuts beyond Esc-cancel, localization, theming, an integrated player, playlist creation/editing UI (imported playlists are listed and videos can be added to Favorites, but not created/renamed/reordered), and channel pages are not yet implemented. SponsorBlock now exists as an opt-in yt-dlp `--sponsorblock-mark` toggle (downloads + mpv); captions/chapters are parsed and summarised for URL-resolved videos but there is no caption rendering (playback is mpv). Watch progress is recorded from mpv IPC position events while the integrated player session is active.
 
 ## Player decision
 
-**Stay with external mpv for now.** An embedded player means either libmpv IPC (a second C ABI + build/packaging surface per OS) or a pure-Rust decoder/player stack that does not match mpv's format/codec coverage — a large step that blocks the data/features parity work above. Cost accepted: no in-app playback controls, no PiP, and no watch-progress reporting. Revisit once data parity lands; the natural trigger is needing resume-position or PiP.
+**One persistent mpv process, combined into the app via its JSON IPC socket** (`src/player.rs`): the first Play launches mpv with `--input-ipc-server`, later Plays `loadfile` into the same process, and an in-app player bar drives play/pause, seek, and volume while `time-pos`/`duration` events record watch progress into history. The *video surface* remains mpv's own window: true embedding via `--wid` only works on X11 and is brittle under Wayland, and a pure-Rust player stack would not match mpv's codec coverage. Cost accepted: no PiP and no in-window embedding. Revisit embedding only if Wayland embedding becomes reliable (e.g. via libmpv render API) — the IPC session layer is designed so the surface can be swapped without touching the control/history plumbing. IPC is Unix-socket based; on Windows the app falls back to the previous fire-and-forget external launch.
 
 ## Recommended porting sequence
 

@@ -1,6 +1,7 @@
 use crate::{
     importer,
     model::{DownloadEvent, HistoryEntry, Video},
+    player::{PlayerEvent, PlayerHandle},
     storage::{self, LibraryState, Settings},
     ytdlp::{format_selector, YtDlp},
 };
@@ -41,6 +42,23 @@ type SearchReply = (u64, Result<Vec<Video>, String>);
 
 /// A feed-refresh worker reply: `(generation, channel_id, videos)`.
 type FeedReply = (u64, String, Result<Vec<Video>, String>);
+
+/// One persistent, IPC-controlled mpv process plus its playback state.
+/// The video surface is mpv's own window; transport controls and progress
+/// live in this app's player bar (see `player` module docs).
+struct PlayerSession {
+    handle: PlayerHandle,
+    events: std::sync::mpsc::Receiver<PlayerEvent>,
+    child: std::process::Child,
+    video_id: String,
+    title: String,
+    position: f64,
+    duration: f64,
+    paused: bool,
+    ended: bool,
+    volume: i64,
+    last_saved_progress: f64,
+}
 
 pub struct FreeTubeApp {
     ytdlp: YtDlp,
@@ -86,28 +104,34 @@ pub struct FreeTubeApp {
     /// Last submitted search text + whether it was a URL (history rules).
     search_text: String,
     search_was_url: bool,
+    /// Integrated mpv session, if one is running.
+    player: Option<PlayerSession>,
+    /// Counter for unique mpv IPC socket paths.
+    mpv_counter: u64,
 }
 
 impl FreeTubeApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        // Compact, low-contrast dark theme: dense spacing, small radii,
+        // thin scrollbars, one restrained red accent used sparingly.
         let mut visuals = egui::Visuals::dark();
-        visuals.window_fill = Color32::from_rgb(25, 27, 32);
-        visuals.panel_fill = Color32::from_rgb(20, 22, 26);
-        visuals.extreme_bg_color = Color32::from_rgb(14, 16, 19);
-        visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(30, 33, 39);
-        visuals.widgets.inactive.bg_fill = Color32::from_rgb(39, 43, 50);
-        visuals.widgets.hovered.bg_fill = Color32::from_rgb(53, 59, 69);
-        visuals.widgets.active.bg_fill = Color32::from_rgb(65, 72, 84);
-        visuals.selection.bg_fill = Color32::from_rgb(174, 42, 56);
-        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(8);
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(8);
-        visuals.widgets.active.corner_radius = egui::CornerRadius::same(8);
+        visuals.window_fill = Color32::from_rgb(23, 24, 29);
+        visuals.panel_fill = Color32::from_rgb(18, 19, 23);
+        visuals.extreme_bg_color = Color32::from_rgb(13, 14, 17);
+        visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(27, 28, 34);
+        visuals.widgets.inactive.bg_fill = Color32::from_rgb(34, 36, 42);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(45, 47, 55);
+        visuals.widgets.active.bg_fill = Color32::from_rgb(56, 59, 69);
+        visuals.selection.bg_fill = Color32::from_rgb(172, 44, 54);
+        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(6);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
         cc.egui_ctx.set_visuals(visuals);
         cc.egui_ctx.style_mut(|style| {
-            style.spacing.item_spacing = Vec2::new(10.0, 9.0);
-            style.spacing.button_padding = Vec2::new(12.0, 7.0);
-            style.visuals.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(54, 58, 66));
+            style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+            style.spacing.button_padding = Vec2::new(9.0, 5.0);
+            style.visuals.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(46, 48, 56));
         });
 
         let settings = storage::load_settings();
@@ -155,6 +179,8 @@ impl FreeTubeApp {
             feed_failed: 0,
             search_text: String::new(),
             search_was_url: false,
+            player: None,
+            mpv_counter: 0,
         }
     }
 
@@ -201,6 +227,7 @@ impl FreeTubeApp {
                 time_watched: now,
                 duration: video.duration,
                 view_count: video.view_count,
+                watch_progress: None,
             },
         );
         self.library.history.truncate(500);
@@ -326,12 +353,58 @@ impl FreeTubeApp {
         self.error_message = None;
     }
 
+    /// Persist the current player's position for its video (if any).
+    fn save_player_progress(&mut self) {
+        if let Some(session) = &self.player {
+            if session.position > 0.0 {
+                let (video_id, position) = (session.video_id.clone(), session.position);
+                if self.library.update_watch_progress(&video_id, position) {
+                    self.save_library_best_effort();
+                }
+            }
+        }
+        if let Some(session) = &mut self.player {
+            session.last_saved_progress = session.position;
+        }
+    }
+
+    /// Stop the integrated mpv session: save progress, quit mpv, reap it.
+    fn stop_player(&mut self) {
+        self.save_player_progress();
+        if let Some(mut session) = self.player.take() {
+            session.handle.quit();
+            thread::spawn(move || {
+                let _ = session.child.wait();
+            });
+        }
+    }
+
     fn play_video(&mut self, video: &Video) {
         let url = video.display_url();
         if let Err(error) = crate::ytdlp::validate_youtube_url(&url) {
             self.error_message = Some(error.to_string());
             return;
         }
+
+        // Reuse the running integrated mpv: load the new file into it.
+        if self.player.is_some() {
+            self.save_player_progress();
+            if let Some(session) = &mut self.player {
+                session.handle.loadfile(&url);
+                session.handle.set_pause(false);
+                session.video_id = video.id.clone();
+                session.title = video.title.clone();
+                session.position = 0.0;
+                session.duration = 0.0;
+                session.ended = false;
+                session.last_saved_progress = 0.0;
+            }
+            self.status_message = format!("Playing {}", video.title);
+            self.error_message = None;
+            self.record_history(video);
+            return;
+        }
+
         let mut command = Command::new("mpv");
         command
             .arg("--no-config")
@@ -349,6 +422,23 @@ impl FreeTubeApp {
         if self.settings.sponsorblock {
             command.arg("--sponsorblock-mark=all");
         }
+        // IPC socket for integrated control (Unix; see player module).
+        #[cfg(unix)]
+        let ipc_path = {
+            self.mpv_counter = self.mpv_counter.wrapping_add(1);
+            let path = std::env::temp_dir().join(format!(
+                "freetube-mpv-{}-{}.sock",
+                std::process::id(),
+                self.mpv_counter
+            ));
+            let _ = std::fs::remove_file(&path);
+            command
+                .arg(format!("--input-ipc-server={}", path.display()))
+                .arg("--keep-open=yes");
+            Some(path)
+        };
+        #[cfg(not(unix))]
+        let ipc_path: Option<PathBuf> = None;
         // Only pass an explicit yt-dlp path for a non-PATH executable.
         // mpv parses this option value itself and embedded `=`/`,`/spaces
         // in a path corrupt it; a bare `yt-dlp` is found via PATH anyway.
@@ -358,14 +448,45 @@ impl FreeTubeApp {
                 self.ytdlp.executable().to_string_lossy()
             ));
         }
-        match command.arg(url).spawn() {
+        match command.arg(&url).spawn() {
             Ok(mut child) => {
-                // Reap mpv: dropping a `Child` without waiting leaves a
-                // zombie until this process exits, one per play.
-                thread::spawn(move || {
-                    let _ = child.wait();
+                // Try to establish the IPC session; on failure fall back
+                // to the old fire-and-forget external launch (reaped).
+                let session = ipc_path.as_deref().and_then(|path| {
+                    match crate::player::connect(path, &url) {
+                        Ok((handle, events)) => Some((handle, events)),
+                        Err(error) => {
+                            eprintln!("freetube-native: mpv IPC unavailable ({error}); external playback only");
+                            None
+                        }
+                    }
                 });
-                self.status_message = format!("Opened {} in mpv", video.title);
+                match session {
+                    Some((handle, events)) => {
+                        self.player = Some(PlayerSession {
+                            handle,
+                            events,
+                            child,
+                            video_id: video.id.clone(),
+                            title: video.title.clone(),
+                            position: 0.0,
+                            duration: 0.0,
+                            paused: false,
+                            ended: false,
+                            volume: 80,
+                            last_saved_progress: 0.0,
+                        });
+                        self.status_message = format!("Playing {} (mpv)", video.title);
+                    }
+                    None => {
+                        // Reap mpv: dropping a `Child` without waiting leaves
+                        // a zombie until this process exits, one per play.
+                        thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                        self.status_message = format!("Opened {} in mpv", video.title);
+                    }
+                }
                 self.error_message = None;
                 self.record_history(video);
             }
@@ -639,6 +760,80 @@ impl FreeTubeApp {
             }
         }
 
+        // Integrated mpv player events.
+        if self.player.is_some() {
+            let mut drained: Vec<PlayerEvent> = Vec::new();
+            let mut disconnected = false;
+            if let Some(session) = &self.player {
+                loop {
+                    match session.events.try_recv() {
+                        Ok(event) => drained.push(event),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => {
+                            disconnected = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            let mut ended = false;
+            for event in drained {
+                match event {
+                    PlayerEvent::Property { name, value } => {
+                        if let Some(session) = &mut self.player {
+                            match name.as_str() {
+                                "time-pos" => {
+                                    if let Some(v) = value.as_f64() {
+                                        session.position = v;
+                                    }
+                                }
+                                "duration" => {
+                                    if let Some(v) = value.as_f64() {
+                                        session.duration = v;
+                                    }
+                                }
+                                "pause" => {
+                                    if let Some(v) = value.as_bool() {
+                                        session.paused = v;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    PlayerEvent::Ended => ended = true,
+                    PlayerEvent::Disconnected => disconnected = true,
+                }
+            }
+            if ended {
+                if let Some(session) = &mut self.player {
+                    session.ended = true;
+                    if session.duration > 0.0 {
+                        session.position = session.duration;
+                    }
+                }
+                self.save_player_progress();
+            } else if self.player.is_some() {
+                // Persist progress at most every ~15s of playback.
+                let due = self
+                    .player
+                    .as_ref()
+                    .is_some_and(|s| s.position - s.last_saved_progress >= 15.0);
+                if due {
+                    self.save_player_progress();
+                }
+            }
+            if disconnected {
+                self.save_player_progress();
+                if let Some(mut session) = self.player.take() {
+                    thread::spawn(move || {
+                        let _ = session.child.wait();
+                    });
+                }
+                self.status_message = "Playback ended".to_owned();
+            }
+        }
+
         if self.feed_receiver.is_some() {
             let mut drain = Vec::new();
             let mut disconnected = false;
@@ -718,12 +913,81 @@ impl FreeTubeApp {
         }
     }
 
+    fn draw_player_panel(&mut self, ctx: &egui::Context) {
+        let Some(session) = &mut self.player else {
+            return;
+        };
+        let mut stop_clicked = false;
+        egui::TopBottomPanel::bottom("player")
+            .frame(
+                egui::Frame::default()
+                    .fill(Color32::from_rgb(24, 25, 30))
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
+                    .inner_margin(egui::Margin::symmetric(16, 7)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(if session.paused { "▶" } else { "⏸" }).clicked() {
+                        session.handle.set_pause(!session.paused);
+                    }
+                    if ui.button("⏹").clicked() {
+                        stop_clicked = true;
+                    }
+                    ui.label(RichText::new(session.title.as_str()).strong().size(12.0));
+                    ui.add_space(8.0);
+                    if session.duration > 0.0 {
+                        let mut pos = session.position;
+                        let slider = egui::Slider::new(&mut pos, 0.0..=session.duration)
+                            .show_value(false)
+                            .text("");
+                        if ui.add(slider).changed() {
+                            session.handle.seek_absolute(pos);
+                        }
+                        ui.label(
+                            RichText::new(format!(
+                                "{} / {}",
+                                crate::player::format_time(session.position),
+                                crate::player::format_time(session.duration)
+                            ))
+                            .size(11.0)
+                            .color(Color32::from_gray(170)),
+                        );
+                    } else if session.ended {
+                        ui.label(
+                            RichText::new("Ended")
+                                .size(11.0)
+                                .color(Color32::from_gray(170)),
+                        );
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let mut volume = session.volume;
+                        let vol_slider = egui::Slider::new(&mut volume, 0..=100)
+                            .show_value(false)
+                            .text("");
+                        if ui.add_sized([70.0, 18.0], vol_slider).changed() {
+                            session.volume = volume;
+                            session.handle.set_volume(volume);
+                        }
+                        ui.label(
+                            RichText::new("Vol")
+                                .size(11.0)
+                                .color(Color32::from_gray(140)),
+                        );
+                    });
+                });
+            });
+        if stop_clicked {
+            self.stop_player();
+            self.status_message = "Playback stopped".to_owned();
+        }
+    }
+
     fn draw_header(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("header")
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(25, 27, 32))
-                    .inner_margin(egui::Margin::symmetric(22, 14)),
+                    .inner_margin(egui::Margin::symmetric(16, 9)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -763,7 +1027,7 @@ impl FreeTubeApp {
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(20, 22, 26))
-                    .inner_margin(egui::Margin::symmetric(18, 8)),
+                    .inner_margin(egui::Margin::symmetric(14, 6)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -799,7 +1063,7 @@ impl FreeTubeApp {
 
     fn draw_search(&mut self, ui: &mut egui::Ui) {
         ui.add_space(8.0);
-        ui.label(RichText::new("Discover videos").size(22.0).strong());
+        ui.label(RichText::new("Discover videos").size(19.0).strong());
         ui.label(
             RichText::new(
                 "Search YouTube or paste a video URL. Results are resolved through yt-dlp.",
@@ -812,7 +1076,7 @@ impl FreeTubeApp {
         let mut submit = false;
         ui.horizontal(|ui| {
             let response = ui.add_sized(
-                [ui.available_width() - 112.0, 42.0],
+                [ui.available_width() - 100.0, 36.0],
                 egui::TextEdit::singleline(&mut self.query)
                     .hint_text("Search videos or paste a YouTube URL…"),
             );
@@ -821,7 +1085,7 @@ impl FreeTubeApp {
             }
             if ui
                 .add_sized(
-                    [100.0, 42.0],
+                    [88.0, 36.0],
                     egui::Button::new(if self.busy { "Searching…" } else { "Search" }),
                 )
                 .clicked()
@@ -854,45 +1118,36 @@ impl FreeTubeApp {
                 for index in 0..self.videos.len() {
                     let video = &self.videos[index];
                     egui::Frame::group(ui.style())
-                        .fill(Color32::from_rgb(27, 30, 36))
-                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(45, 49, 57)))
-                        .inner_margin(egui::Margin::symmetric(14, 12))
+                        .fill(Color32::from_rgb(25, 26, 31))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(40, 42, 48)))
+                        .inner_margin(egui::Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.allocate_ui_with_layout(
-                                    Vec2::new(ui.available_width() - 330.0, 72.0),
+                                    Vec2::new(ui.available_width() - 330.0, 54.0),
                                     Layout::top_down(Align::Min),
                                     |ui| {
                                         ui.label(
-                                            RichText::new(video.title.as_str()).size(14.0).strong(),
+                                            RichText::new(video.title.as_str()).size(13.0).strong(),
                                         );
-                                        ui.add_space(3.0);
+                                        ui.add_space(2.0);
                                         let uploader = if video.uploader.is_empty() {
                                             "Unknown channel"
                                         } else {
                                             video.uploader.as_str()
                                         };
-                                        ui.label(
-                                            RichText::new(uploader)
-                                                .size(11.0)
-                                                .color(Color32::from_gray(155)),
-                                        );
-                                        ui.label(
-                                            RichText::new(video.duration_label())
-                                                .size(10.0)
-                                                .color(Color32::from_gray(130)),
-                                        );
+                                        // Single compact metadata line:
+                                        // channel · duration · views · chapters · captions
+                                        let mut meta =
+                                            format!("{uploader} · {}", video.duration_label());
+                                        if let Some(views) = video.view_count {
+                                            meta.push_str(&format!(" · {views} views"));
+                                        }
                                         if !video.chapters.is_empty() {
-                                            let first = &video.chapters[0];
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "Chapters: {} ({} …)",
-                                                    video.chapters.len(),
-                                                    first.title
-                                                ))
-                                                .size(10.0)
-                                                .color(Color32::from_gray(130)),
-                                            );
+                                            meta.push_str(&format!(
+                                                " · {} chapters",
+                                                video.chapters.len()
+                                            ));
                                         }
                                         if !video.caption_languages.is_empty() {
                                             let langs: Vec<&str> = video
@@ -901,15 +1156,13 @@ impl FreeTubeApp {
                                                 .take(4)
                                                 .map(String::as_str)
                                                 .collect();
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "Captions: {}",
-                                                    langs.join(", ")
-                                                ))
-                                                .size(10.0)
-                                                .color(Color32::from_gray(130)),
-                                            );
+                                            meta.push_str(&format!(" · CC {}", langs.join(", ")));
                                         }
+                                        ui.label(
+                                            RichText::new(meta)
+                                                .size(10.5)
+                                                .color(Color32::from_gray(145)),
+                                        );
                                     },
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -979,7 +1232,7 @@ impl FreeTubeApp {
     }
 
     fn draw_feed(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Subscription feed").size(22.0).strong());
+        ui.label(RichText::new("Subscription feed").size(19.0).strong());
         let profile_name = self
             .library
             .active_profile(&self.settings.active_profile)
@@ -1041,16 +1294,16 @@ impl FreeTubeApp {
             .show(ui, |ui| {
                 for (index, item) in feed.iter().enumerate() {
                     egui::Frame::group(ui.style())
-                        .fill(Color32::from_rgb(27, 30, 36))
-                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(45, 49, 57)))
-                        .inner_margin(egui::Margin::symmetric(14, 12))
+                        .fill(Color32::from_rgb(25, 26, 31))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(40, 42, 48)))
+                        .inner_margin(egui::Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.allocate_ui_with_layout(
-                                    Vec2::new(ui.available_width() - 260.0, 58.0),
+                                    Vec2::new(ui.available_width() - 260.0, 46.0),
                                     Layout::top_down(Align::Min),
                                     |ui| {
-                                        ui.label(RichText::new(item.title.as_str()).size(14.0).strong());
+                                        ui.label(RichText::new(item.title.as_str()).size(13.0).strong());
                                         ui.add_space(3.0);
                                         let author = if item.author.is_empty() {
                                             "Unknown channel"
@@ -1124,7 +1377,7 @@ impl FreeTubeApp {
     }
 
     fn draw_downloads(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Downloads").size(22.0).strong());
+        ui.label(RichText::new("Downloads").size(19.0).strong());
         ui.label(
             RichText::new(self.settings.download_directory.clone())
                 .size(11.0)
@@ -1135,8 +1388,8 @@ impl FreeTubeApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             for task in &self.downloads {
                 egui::Frame::group(ui.style())
-                    .fill(Color32::from_rgb(27, 30, 36))
-                    .inner_margin(egui::Margin::symmetric(14, 12))
+                    .fill(Color32::from_rgb(25, 26, 31))
+                    .inner_margin(egui::Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(task.title.clone()).strong());
@@ -1172,7 +1425,7 @@ impl FreeTubeApp {
     }
 
     fn draw_library(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Local library").size(22.0).strong());
+        ui.label(RichText::new("Local library").size(19.0).strong());
         ui.label(
             RichText::new("Downloaded files, imported subscriptions and locally recorded history.")
                 .size(12.0)
@@ -1370,7 +1623,7 @@ impl FreeTubeApp {
     }
 
     fn draw_settings(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Settings").size(22.0).strong());
+        ui.label(RichText::new("Settings").size(19.0).strong());
         ui.add_space(12.0);
         ui.label(RichText::new("Download directory").strong());
         ui.text_edit_singleline(&mut self.download_directory_edit);
@@ -1477,11 +1730,13 @@ impl eframe::App for FreeTubeApp {
         self.draw_header(ctx);
         self.draw_navigation(ctx);
 
+        self.draw_player_panel(ctx);
+
         egui::TopBottomPanel::bottom("status")
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(18, 20, 23))
-                    .inner_margin(egui::Margin::symmetric(18, 7)),
+                    .inner_margin(egui::Margin::symmetric(14, 5)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1508,7 +1763,7 @@ impl eframe::App for FreeTubeApp {
             });
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(22, 18)))
+            .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(16, 12)))
             .show(ctx, |ui| match self.current_tab {
                 Tab::Search => self.draw_search(ui),
                 Tab::Feed => self.draw_feed(ui),
@@ -1519,6 +1774,7 @@ impl eframe::App for FreeTubeApp {
 
         if !self.version_checked
             || self.busy
+            || self.player.is_some()
             || self.import_receiver.is_some()
             || self.feed_receiver.is_some()
             || self.downloads.iter().any(|task| !task.finished)
