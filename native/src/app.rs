@@ -338,6 +338,13 @@ pub struct RustubeApp {
     search_was_url: bool,
     /// Integrated mpv session, if one is running.
     player: Option<PlayerSession>,
+    /// X11 top-level window ID (for mpv --wid embedding), if on X11.
+    x11_parent: Option<u64>,
+    /// Embedded mpv child window, if created.
+    embed: Option<crate::player::X11Embed>,
+    embed_failed: bool,
+    /// Physical-pixel rect of the Watch page player area (last frame).
+    video_rect: Option<(i32, i32, u32, u32)>,
     /// Counter for unique mpv IPC socket paths.
     mpv_counter: u64,
     /// YouTube-style layout state.
@@ -400,6 +407,16 @@ impl RustubeApp {
             style.visuals.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(46, 48, 56));
         });
 
+        let x11_parent = {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            cc.window_handle()
+                .ok()
+                .and_then(|handle| match handle.as_raw() {
+                    RawWindowHandle::Xlib(x) => Some(x.window),
+                    RawWindowHandle::Xcb(x) => Some(x.window.get() as u64),
+                    _ => None,
+                })
+        };
         let (thumb_tx, thumb_rx) = mpsc::channel();
         let settings = storage::load_settings();
         let download_directory_edit = settings.download_directory.clone();
@@ -447,6 +464,10 @@ impl RustubeApp {
             search_text: String::new(),
             search_was_url: false,
             player: None,
+            x11_parent,
+            embed: None,
+            embed_failed: false,
+            video_rect: None,
             mpv_counter: 0,
             sidebar_collapsed: false,
             searched: false,
@@ -644,8 +665,16 @@ impl RustubeApp {
         }
     }
 
+    fn clear_embed(&mut self) {
+        if let Some(embed) = self.embed.take() {
+            embed.destroy();
+        }
+        self.video_rect = None;
+    }
+
     /// Stop the integrated mpv session: save progress, quit mpv, reap it.
     fn stop_player(&mut self) {
+        self.clear_embed();
         self.save_player_progress();
         if let Some(mut session) = self.player.take() {
             session.handle.quit();
@@ -684,7 +713,6 @@ impl RustubeApp {
         let mut command = Command::new("mpv");
         command
             .arg("--no-config")
-            .arg("--force-window=yes")
             .arg("--ytdl=yes")
             // Hardware decode where available (VA-API/QSV on Intel Linux).
             // `auto-safe` refuses hwdec paths mpv deems broken instead of
@@ -697,6 +725,41 @@ impl RustubeApp {
             .arg("--title=Rustube");
         if self.settings.sponsorblock {
             command.arg("--sponsorblock-mark=all");
+        }
+        // Embedded video surface (X11): create/reuse the child window and
+        // hand it to mpv via --wid so playback renders inside our window.
+        // Any failure falls back to mpv's own window (previous behaviour).
+        let wid = match self.x11_parent {
+            Some(_) if self.embed.is_some() => self.embed.as_ref().map(|e| e.child_id()),
+            Some(parent) if !self.embed_failed => match crate::player::X11Embed::new(parent) {
+                Ok(embed) => {
+                    let id = embed.child_id();
+                    self.embed = Some(embed);
+                    Some(id)
+                }
+                Err(error) => {
+                    self.embed_failed = true;
+                    eprintln!("rustube: X11 embed unavailable ({error}); using mpv window");
+                    None
+                }
+            },
+            _ => None,
+        };
+        match wid {
+            Some(id) => {
+                // OpenGL VO on the child window: mpv's default gpu-next
+                // (Vulkan/libplacebo) swapchain creation fails on a child
+                // window carrying the parent's GL visual
+                // (VK_ERROR_INITIALIZATION_FAILED, black surface), while
+                // GLX shares the parent's visual class.
+                command
+                    .arg(format!("--wid={id}"))
+                    .arg("--vo=gpu")
+                    .arg("--gpu-api=opengl");
+            }
+            None => {
+                command.arg("--force-window=yes");
+            }
         }
         // IPC socket for integrated control (Unix; see player module).
         #[cfg(unix)]
@@ -1105,6 +1168,7 @@ impl RustubeApp {
                 }
             }
             if disconnected {
+                self.clear_embed();
                 self.save_player_progress();
                 if let Some(mut session) = self.player.take() {
                     thread::spawn(move || {
@@ -1494,7 +1558,7 @@ impl RustubeApp {
 
     fn draw_navigation(&mut self, ctx: &egui::Context) {
         let collapsed = self.sidebar_collapsed;
-        let width = if collapsed { 68.0 } else { 204.0 };
+        let width = if collapsed { 56.0 } else { 168.0 };
         egui::SidePanel::left("sidebar")
             .resizable(false)
             .exact_width(width)
@@ -1541,7 +1605,7 @@ impl RustubeApp {
             ui.vertical_centered(|ui| {
                 if ui
                     .add_sized(
-                        [48.0, 30.0],
+                        [40.0, 28.0],
                         egui::Button::new(RichText::new(icon).size(16.0)).fill(fill),
                     )
                     .clicked()
@@ -1602,9 +1666,9 @@ impl RustubeApp {
     /// YouTube-style responsive card grid. Returns the clicked video.
     fn draw_video_grid(&self, ui: &mut egui::Ui, videos: &[Video]) -> Option<Video> {
         let avail = ui.available_width();
-        let cols = ((avail / 300.0) as usize).clamp(1, 5);
-        let gap = 16.0;
-        let card_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(170.0);
+        let cols = ((avail / 240.0) as usize).clamp(1, 6);
+        let gap = 14.0;
+        let card_w = ((avail - gap * (cols - 1) as f32) / cols as f32).max(150.0);
         let mut clicked = None;
         for chunk in videos.chunks(cols) {
             ui.horizontal(|ui| {
@@ -1819,7 +1883,7 @@ impl RustubeApp {
                         });
                     } else {
                         ui.horizontal(|ui| {
-                            let thumb_w = (ui.available_width() * 0.38).clamp(240.0, 360.0);
+                            let thumb_w = (ui.available_width() * 0.36).clamp(200.0, 300.0);
                             let clicked = draw_thumbnail(
                                 ui,
                                 video,
@@ -1985,6 +2049,7 @@ impl RustubeApp {
         ui.add_space(6.0);
         let avail = ui.available_width();
         let left_w = avail * 0.67;
+        let mut captured_rect: Option<(i32, i32, u32, u32)> = None;
         ui.horizontal(|ui| {
             // Main column: player area, title, channel/action row, description.
             ui.allocate_ui_with_layout(
@@ -1997,6 +2062,15 @@ impl RustubeApp {
                         egui::Vec2::new(left_w, thumb_h),
                         egui::Sense::hover(),
                     );
+                    {
+                        let ppi = ui.ctx().pixels_per_point();
+                        captured_rect = Some((
+                            (rect.left() * ppi).round() as i32,
+                            (rect.top() * ppi).round() as i32,
+                            (rect.width() * ppi).round().max(0.0) as u32,
+                            (rect.height() * ppi).round().max(0.0) as u32,
+                        ));
+                    }
                     let painter = ui.painter().clone();
                     painter.rect_filled(
                         rect,
@@ -2195,7 +2269,7 @@ impl RustubeApp {
                                         ui,
                                         video,
                                         self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
-                                        168.0,
+                                        140.0,
                                     );
                                     if clicked {
                                         open_id = Some(video.id.clone());
@@ -2253,6 +2327,7 @@ impl RustubeApp {
             );
         });
 
+        self.video_rect = captured_rect;
         if back {
             self.current_tab = Tab::Search;
         }
@@ -2682,14 +2757,31 @@ impl eframe::App for RustubeApp {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(16, 12)))
-            .show(ctx, |ui| match self.current_tab {
-                Tab::Search => self.draw_search(ui),
-                Tab::Feed => self.draw_feed(ui),
-                Tab::Watch => self.draw_watch(ui),
-                Tab::Downloads => self.draw_downloads(ui),
-                Tab::Library => self.draw_library(ui),
-                Tab::Settings => self.draw_settings(ui),
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| match self.current_tab {
+                        Tab::Search => self.draw_search(ui),
+                        Tab::Feed => self.draw_feed(ui),
+                        Tab::Watch => self.draw_watch(ui),
+                        Tab::Downloads => self.draw_downloads(ui),
+                        Tab::Library => self.draw_library(ui),
+                        Tab::Settings => self.draw_settings(ui),
+                    });
             });
+
+        // Sync the embedded mpv surface to the Watch-page player rect.
+        if self.embed.is_some() {
+            let target = if self.current_tab == Tab::Watch && self.player.is_some() {
+                self.video_rect
+            } else {
+                None
+            };
+            if let Some(embed) = &mut self.embed {
+                embed.sync(target);
+            }
+        }
 
         if !self.version_checked
             || self.busy
@@ -2744,8 +2836,8 @@ mod tests {
 
     #[test]
     fn cover_uv_crops_4_3_into_16_9() {
-        use eframe::egui;
         use super::cover_uv;
+        use eframe::egui;
         // 480x360 (4:3) into 16:9: keep full width, crop height to 9/16 of aspect.
         let uv = cover_uv(
             egui::Vec2::new(480.0, 360.0),

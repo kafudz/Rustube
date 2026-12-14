@@ -6,7 +6,7 @@
 
 A native Rust YouTube client with privacy in mind — no Electron, no Chromium, no Node.js, no Vue. Watch YouTube without advertisements and reduce Google tracking by avoiding a logged-in browser session.
 
-Rustube is the native rewrite of [FreeTube](https://github.com/FreeTubeApp/FreeTube): an `egui`/`eframe` desktop interface in Rust, YouTube search/metadata/downloads through [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), and playback in a persistent `mpv` process combined into the app over its IPC socket (in-app play/pause/seek/volume, watch-progress recording). The legacy Electron/Vue application remains in `src/` as the reference implementation during the migration; the packages in this repository build the native app.
+Rustube is the native rewrite of [FreeTube](https://github.com/FreeTubeApp/FreeTube): an `egui`/`eframe` desktop interface in Rust, YouTube search/metadata/downloads through [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), and playback in a persistent `mpv` process combined into the app over its IPC socket (in-app play/pause/seek/volume, watch-progress recording; video embedded in the app window on X11). The legacy Electron/Vue application remains in `src/` as the reference implementation during the migration; the packages in this repository build the native app.
 
 > Neither Rustube nor upstream FreeTube makes network requests anonymous: YouTube can still observe requests and the connecting IP address. A VPN or Tor is recommended.
 
@@ -62,7 +62,7 @@ Rustube is a staged rewrite and is **not yet at feature parity** with upstream F
 | Distraction-free settings | ❌ |
 | Channel posts / comments | ❌ |
 | Captions | ◐ tracks listed; rendering is mpv's |
-| Integrated player with watch progress | ✅ controls + progress (video surface is mpv's window) |
+| Integrated player with watch progress | ✅ controls + progress; video embedded in-window on X11 |
 
 See [`native/MIGRATION_STATUS.md`](native/MIGRATION_STATUS.md) for the component map, the mpv player decision, and the remaining porting sequence.
 

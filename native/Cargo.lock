@@ -2014,9 +2014,11 @@ dependencies = [
  "dirs",
  "eframe",
  "image",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "url",
+ "x11rb",
 ]
 
 [[package]]

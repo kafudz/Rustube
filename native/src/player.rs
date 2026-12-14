@@ -179,6 +179,108 @@ pub fn connect(
     anyhow::bail!("mpv IPC control is not available on this platform")
 }
 
+/// An X11 child window of our top-level window, used as mpv's `--wid`
+/// video surface so playback renders *inside* the app window (Watch page
+/// player area) instead of a separate mpv window.
+///
+/// Works only under X11 (Wayland has no equivalent embedding). Creation
+/// or display failures are reported as errors and callers fall back to
+/// mpv's own window. Geometry is synced by the UI loop: `sync(Some(rect))`
+/// maps+moves the child to the physical-pixel rect, `sync(None)` unmaps it.
+pub struct X11Embed {
+    conn: x11rb::rust_connection::RustConnection,
+    child: u32,
+    mapped: bool,
+    last_rect: Option<(i32, i32, u32, u32)>,
+}
+
+impl X11Embed {
+    pub fn new(parent_window: u64) -> anyhow::Result<Self> {
+        use anyhow::Context as _;
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        use x11rb::protocol::xproto::{CreateWindowAux, EventMask, WindowClass};
+
+        let (conn, _) = x11rb::connect(None::<&str>).context("no X11 display for embedding")?;
+        let parent = parent_window as u32;
+        let attrs = conn
+            .get_window_attributes(parent)
+            .context("could not read parent window attributes")?
+            .reply()?;
+        let geom = conn
+            .get_geometry(parent)
+            .context("could not read parent window geometry")?
+            .reply()?;
+        let child = conn.generate_id().context("could not allocate X11 id")?;
+        // Reuse the parent's colormap (same visual) — simplest correct setup.
+        let aux = CreateWindowAux::new()
+            .background_pixel(0u32)
+            .colormap(attrs.colormap)
+            .event_mask(EventMask::EXPOSURE);
+        conn.create_window(
+            geom.depth,
+            child,
+            parent,
+            0,
+            0,
+            640,
+            360,
+            0,
+            WindowClass::INPUT_OUTPUT,
+            attrs.visual,
+            &aux,
+        )
+        .context("could not create embed child window")?
+        .check()?;
+        conn.flush().context("could not flush X11 requests")?;
+        Ok(Self {
+            conn,
+            child,
+            mapped: false,
+            last_rect: None,
+        })
+    }
+
+    pub fn child_id(&self) -> u32 {
+        self.child
+    }
+
+    /// Map/move to `rect` (physical pixels, relative to parent origin), or
+    /// unmap when `None`. No-op when the requested state already applies.
+    pub fn sync(&mut self, rect: Option<(i32, i32, u32, u32)>) {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConfigureWindowAux;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        match rect {
+            Some((x, y, w, h)) if w > 0 && h > 0 => {
+                if self.last_rect != Some((x, y, w, h)) {
+                    let aux = ConfigureWindowAux::new().x(x).y(y).width(w).height(h);
+                    if self.conn.configure_window(self.child, &aux).is_ok() {
+                        self.last_rect = Some((x, y, w, h));
+                    }
+                }
+                if !self.mapped && self.conn.map_window(self.child).is_ok() {
+                    self.mapped = true;
+                }
+            }
+            _ => {
+                if self.mapped && self.conn.unmap_window(self.child).is_ok() {
+                    self.mapped = false;
+                }
+            }
+        }
+        let _ = self.conn.flush();
+    }
+
+    pub fn destroy(mut self) {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        let _ = self.conn.destroy_window(self.child);
+        let _ = self.conn.flush();
+        self.child = 0;
+    }
+}
+
 /// Format seconds as `m:ss` or `h:mm:ss` for the player bar.
 pub fn format_time(seconds: f64) -> String {
     if !seconds.is_finite() || seconds < 0.0 {
