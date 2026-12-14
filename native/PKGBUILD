@@ -4,7 +4,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc='Native Rust YouTube client powered by yt-dlp'
 arch=('x86_64' 'aarch64')
-url='https://codeberg.org/kafudz/freetube-rs'
+url='https://gitlab.com/kafudz/freetube-rs'
 license=('AGPL-3.0-or-later')
 depends=(
   'ffmpeg'
@@ -24,7 +24,7 @@ makedepends=('cargo' 'git' 'rust')
 provides=('freetube-native')
 conflicts=('freetube-native-git')
 options=('!strip' '!debug')
-source=("freetube-rs::git+https://codeberg.org/kafudz/freetube-rs.git#tag=v${pkgver}")
+source=("freetube-rs::git+https://gitlab.com/kafudz/freetube-rs.git#tag=v${pkgver}")
 sha256sums=('SKIP')
 
 build() {
