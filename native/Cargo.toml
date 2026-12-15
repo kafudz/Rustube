@@ -1,6 +1,6 @@
 [package]
 name = "rustube"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Rustube: a native Rust YouTube client powered by yt-dlp"
 license = "AGPL-3.0-or-later"
