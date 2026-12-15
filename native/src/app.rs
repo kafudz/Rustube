@@ -409,6 +409,8 @@ pub struct RustubeApp {
     embed_failed: bool,
     /// Physical-pixel rect of the Watch page player area (last frame).
     video_rect: Option<(i32, i32, u32, u32)>,
+    /// Previous frame's tab, for auto-PiP transitions.
+    prev_tab: Tab,
     /// Counter for unique mpv IPC socket paths.
     mpv_counter: u64,
     /// Position to seek to after a quality-change respawn.
@@ -562,6 +564,7 @@ impl RustubeApp {
             embed: None,
             embed_failed: false,
             video_rect: None,
+            prev_tab: Tab::Search,
             mpv_counter: 0,
             pending_seek: 0.0,
             workers,
@@ -847,6 +850,17 @@ impl RustubeApp {
 
         // Reuse the running integrated mpv: load the new file into it.
         if self.player.is_some() {
+            // Re-opening the video that is already playing (e.g. returning
+            // to the Watch page after browsing elsewhere) must not restart
+            // it — just resume.
+            if self.player.as_ref().is_some_and(|s| s.video_id == video.id) {
+                if let Some(session) = &mut self.player {
+                    session.handle.set_pause(false);
+                }
+                self.status_message = format!("Playing {}", video.title);
+                self.error_message = None;
+                return;
+            }
             self.save_player_progress();
             if let Some(session) = &mut self.player {
                 session.handle.loadfile(&url);
@@ -3725,6 +3739,28 @@ impl eframe::App for RustubeApp {
                         Tab::Settings => self.draw_settings(ui),
                     });
             });
+
+        // Auto-PiP: leaving the Watch page while embedded playback is
+        // running floats the video (instead of unmapping it to audio-only);
+        // returning to Watch re-embeds it.
+        if self.prev_tab != self.current_tab {
+            let playing = self.player.is_some();
+            if self.prev_tab == Tab::Watch && self.current_tab != Tab::Watch {
+                if playing && self.embed.is_some() && !self.pip {
+                    if let Some(embed) = &mut self.embed {
+                        embed.set_pip(true);
+                    }
+                    self.pip = true;
+                    self.status_message = "Picture-in-picture — open Watch to re-embed".to_owned();
+                }
+            } else if self.current_tab == Tab::Watch && self.pip {
+                if let Some(embed) = &mut self.embed {
+                    embed.set_pip(false);
+                }
+                self.pip = false;
+            }
+            self.prev_tab = self.current_tab;
+        }
 
         // Sync the embedded mpv surface to the Watch-page player rect
         // (skipped in PiP, where the window floats independently).

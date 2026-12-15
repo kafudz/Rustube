@@ -321,7 +321,10 @@ impl X11Embed {
         use x11rb::protocol::xproto::ConnectionExt as _;
         match rect {
             Some((x, y, w, h)) if w > 0 && h > 0 => {
-                if self.last_rect != Some((x, y, w, h)) {
+                // Force a configure on the unmapped->mapped transition even
+                // if the rect is unchanged: mpv may not redraw into a
+                // remapped window without a fresh ConfigureNotify.
+                if !self.mapped || self.last_rect != Some((x, y, w, h)) {
                     let aux = ConfigureWindowAux::new().x(x).y(y).width(w).height(h);
                     if self.conn.configure_window(self.child, &aux).is_ok() {
                         self.last_rect = Some((x, y, w, h));
