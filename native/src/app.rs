@@ -257,7 +257,7 @@ fn draw_thumbnail(
     let painter = ui.painter().clone();
     painter.rect_filled(
         rect,
-        egui::CornerRadius::same(17),
+        egui::CornerRadius::same(5),
         Color32::from_rgb(31, 31, 31),
     );
     match texture {
@@ -291,7 +291,7 @@ fn draw_thumbnail(
         );
         painter.rect_filled(
             badge_rect,
-            egui::CornerRadius::same(9),
+            egui::CornerRadius::same(5),
             Color32::from_black_alpha(200),
         );
         painter.galley(
@@ -465,10 +465,10 @@ impl RustubeApp {
         visuals.widgets.hovered.bg_fill = Color32::from_rgb(45, 47, 55);
         visuals.widgets.active.bg_fill = Color32::from_rgb(56, 59, 69);
         visuals.selection.bg_fill = Color32::from_rgb(172, 44, 54);
-        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(11);
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(11);
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(11);
-        visuals.widgets.active.corner_radius = egui::CornerRadius::same(11);
+        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
         cc.egui_ctx.set_visuals(visuals);
         // Fallback font for icon glyphs (⌂ ▦ ↓ ▤ …) the bundled default
         // font lacks. System DejaVu is present on Linux; silently skipped
@@ -1969,7 +1969,7 @@ impl RustubeApp {
                     // Logo: red play badge + wordmark.
                     egui::Frame::default()
                         .fill(Color32::from_rgb(255, 0, 51))
-                        .corner_radius(egui::CornerRadius::same(10))
+                        .corner_radius(egui::CornerRadius::same(5))
                         .inner_margin(egui::Margin::symmetric(6, 3))
                         .show(ui, |ui| {
                             ui.label(RichText::new("▶").color(Color32::WHITE).size(11.0).strong());
@@ -1992,7 +1992,7 @@ impl RustubeApp {
                             egui::Frame::default()
                                 .fill(Color32::from_rgb(18, 18, 18))
                                 .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
-                                .corner_radius(egui::CornerRadius::same(24))
+                                .corner_radius(egui::CornerRadius::same(5))
                                 .inner_margin(egui::Margin::symmetric(14, 5))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
@@ -2145,7 +2145,7 @@ impl RustubeApp {
             );
             let painter = ui.painter().clone();
             if selected || response.hovered() {
-                painter.rect_filled(rect, egui::CornerRadius::same(15), fill);
+                painter.rect_filled(rect, egui::CornerRadius::same(5), fill);
             }
             let font = egui::FontId::proportional(13.0);
             let text_color = Color32::from_rgb(241, 241, 241);
@@ -2539,7 +2539,7 @@ impl RustubeApp {
                             } else {
                                 Color32::from_rgb(39, 39, 39)
                             })
-                            .corner_radius(egui::CornerRadius::same(13)),
+                            .corner_radius(egui::CornerRadius::same(5)),
                     )
                     .clicked()
                 };
@@ -2805,7 +2805,7 @@ impl RustubeApp {
             egui::Frame::default()
                 .fill(Color32::from_rgb(24, 25, 30))
                 .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
-                .corner_radius(egui::CornerRadius::same(17))
+                .corner_radius(egui::CornerRadius::same(5))
                 .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| self.draw_player_controls(ui));
             ui.add_space(10.0);
@@ -2843,7 +2843,7 @@ impl RustubeApp {
             let painter = ui.painter().clone();
             painter.rect_filled(
                 rect,
-                egui::CornerRadius::same(17),
+                egui::CornerRadius::same(5),
                 Color32::from_rgb(31, 31, 31),
             );
             let player_texture = self
@@ -2876,7 +2876,7 @@ impl RustubeApp {
                     egui::Rect::from_center_size(rect.center(), egui::Vec2::new(360.0, 36.0));
                 painter.rect_filled(
                     label_rect,
-                    egui::CornerRadius::same(10),
+                    egui::CornerRadius::same(5),
                     Color32::from_black_alpha(180),
                 );
                 let galley = painter.layout_no_wrap(
@@ -2902,7 +2902,7 @@ impl RustubeApp {
                 } else {
                     Color32::from_rgb(39, 39, 39)
                 };
-                painter.rect_filled(btn_rect, egui::CornerRadius::same(10), fill);
+                painter.rect_filled(btn_rect, egui::CornerRadius::same(5), fill);
                 let galley = painter.layout_no_wrap(
                     "▶ Play".to_owned(),
                     egui::FontId::proportional(14.0),
@@ -2983,7 +2983,7 @@ impl RustubeApp {
                         ui.add(
                             egui::Button::new(RichText::new(label).size(12.0))
                                 .fill(Color32::from_rgb(39, 39, 39))
-                                .corner_radius(egui::CornerRadius::same(21)),
+                                .corner_radius(egui::CornerRadius::same(5)),
                         )
                         .clicked()
                     };
@@ -2999,76 +2999,65 @@ impl RustubeApp {
                 });
             });
             ui.add_space(12.0);
-            // Description card.
-            egui::Frame::default()
-                .fill(Color32::from_rgb(39, 39, 39))
-                .corner_radius(egui::CornerRadius::same(17))
-                .inner_margin(egui::Margin::symmetric(12, 10))
-                .show(ui, |ui| {
-                    ui.set_width(left_w - 24.0);
-                    let mut head = current.duration_label();
-                    if let Some(v) = current.view_count {
-                        head = format!("{} views", fmt_compact(v));
-                    }
-                    if let Some(ts) = current.timestamp {
-                        head.push_str(&format!(" · {}", age_label(ts)));
-                    }
-                    ui.label(RichText::new(head).strong().size(12.5));
-                    if !current.chapters.is_empty() {
-                        ui.add_space(6.0);
-                        ui.label(RichText::new("Chapters").strong().size(12.5));
-                        for ch in &current.chapters {
-                            ui.label(
-                                RichText::new(format!(
-                                    "{}  {}",
-                                    crate::player::format_time(ch.start),
-                                    ch.title
-                                ))
-                                .size(12.0)
-                                .color(Color32::from_rgb(220, 220, 220)),
-                            );
-                        }
-                    }
-                    if !current.caption_languages.is_empty() {
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("Captions:")
+            // Chapters/captions card (views + URL text removed by request).
+            if !current.chapters.is_empty() || !current.caption_languages.is_empty() {
+                egui::Frame::default()
+                    .fill(Color32::from_rgb(39, 39, 39))
+                    .corner_radius(egui::CornerRadius::same(5))
+                    .inner_margin(egui::Margin::symmetric(12, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(left_w - 24.0);
+                        if !current.chapters.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Chapters").strong().size(12.5));
+                            for ch in &current.chapters {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}  {}",
+                                        crate::player::format_time(ch.start),
+                                        ch.title
+                                    ))
                                     .size(12.0)
                                     .color(Color32::from_rgb(220, 220, 220)),
-                            );
-                            for lang in &current.caption_languages {
-                                let selected = self.settings.caption_lang == *lang;
-                                let btn =
-                                    egui::Button::new(RichText::new(lang.as_str()).size(11.0))
-                                        .fill(if selected {
-                                            Color32::from_rgb(241, 241, 241)
-                                        } else {
-                                            Color32::from_rgb(56, 56, 56)
-                                        })
-                                        .corner_radius(egui::CornerRadius::same(13));
-                                if ui.add(btn).clicked() {
-                                    caption_pick = Some(lang.clone());
+                                );
+                            }
+                        }
+                        if !current.caption_languages.is_empty() {
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new("Captions:")
+                                        .size(12.0)
+                                        .color(Color32::from_rgb(220, 220, 220)),
+                                );
+                                for lang in &current.caption_languages {
+                                    let selected = self.settings.caption_lang == *lang;
+                                    let btn =
+                                        egui::Button::new(RichText::new(lang.as_str()).size(11.0))
+                                            .fill(if selected {
+                                                Color32::from_rgb(241, 241, 241)
+                                            } else {
+                                                Color32::from_rgb(56, 56, 56)
+                                            })
+                                            .corner_radius(egui::CornerRadius::same(5));
+                                    if ui.add(btn).clicked() {
+                                        caption_pick = Some(lang.clone());
+                                    }
                                 }
-                            }
-                            if !self.settings.caption_lang.is_empty()
-                                && ui.small_button("Auto").clicked()
-                            {
-                                caption_pick = Some(String::new());
-                            }
-                        });
-                        ui.label(
-                            RichText::new("Applies on next Play (mpv --sub-lang).")
-                                .size(10.0)
-                                .color(Color32::from_rgb(160, 160, 160)),
-                        );
-                    }
-                    ui.label(
-                        RichText::new(current.display_url())
-                            .size(11.0)
-                            .color(Color32::from_rgb(140, 140, 140)),
-                    );
-                });
+                                if !self.settings.caption_lang.is_empty()
+                                    && ui.small_button("Auto").clicked()
+                                {
+                                    caption_pick = Some(String::new());
+                                }
+                            });
+                            ui.label(
+                                RichText::new("Applies on next Play (mpv --sub-lang).")
+                                    .size(10.0)
+                                    .color(Color32::from_rgb(160, 160, 160)),
+                            );
+                        }
+                    });
+            }
             ui.add_space(14.0);
             ui.separator();
             ui.add_space(6.0);
