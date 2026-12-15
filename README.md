@@ -43,7 +43,7 @@ Rustube is a staged rewrite and is **not yet at feature parity** with upstream F
 | Local subscriptions/playlists/history search | ✅ imported + recorded locally |
 | Profiles | ✅ imported, switchable |
 | Export/import subscriptions | ❌ not yet (legacy NeDB import ✅) |
-| Trending / most-popular pages | ❌ |
+| Trending / most-popular pages | ◐ via Invidious `/trending` when an instance is configured (YouTube removed `/feed/trending`; yt-dlp attempt retained) |
 | Video chapters | ✅ parsed/displayed for URL-resolved videos |
 | SponsorBlock | ✅ opt-in marking (downloads + mpv) |
 | DeArrow | ✅ opt-in titles/thumbnails |

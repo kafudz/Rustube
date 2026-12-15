@@ -308,10 +308,19 @@ pub fn import_from(dir: &Path) -> Result<ImportData> {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
-            time_watched: record
-                .get("timeWatched")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0) as i64,
+            // Legacy timeWatched is epoch milliseconds; normalise to
+            // seconds (the native recorder's unit) for age display/sorting.
+            time_watched: {
+                let raw = record
+                    .get("timeWatched")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0) as i64;
+                if raw > 100_000_000_000 {
+                    raw / 1000
+                } else {
+                    raw
+                }
+            },
             duration: record.get("lengthSeconds").and_then(Value::as_f64),
             view_count: record.get("viewCount").and_then(Value::as_u64),
             watch_progress: None,

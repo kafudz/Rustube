@@ -148,6 +148,23 @@ impl LibraryState {
             .or_else(|| self.profiles.first())
     }
 
+    /// Remove one history entry by video ID.
+    pub fn remove_history(&mut self, video_id: &str) -> bool {
+        let before = self.history.len();
+        self.history.retain(|h| h.video_id != video_id);
+        if self.history.len() != before {
+            self.schema_version = 2;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn clear_history(&mut self) {
+        self.history.clear();
+        self.schema_version = 2;
+    }
+
     /// Update the watch progress of an existing history entry.
     /// Returns true if the entry exists.
     pub fn update_watch_progress(&mut self, video_id: &str, seconds: f64) -> bool {
@@ -444,6 +461,23 @@ mod library_tests {
         });
         assert!(lib.remove_from_playlist("favorites", "dQw4w9WgXcQ"));
         assert!(!lib.remove_from_playlist("favorites", "dQw4w9WgXcQ"));
+    }
+
+    #[test]
+    fn history_remove_and_clear() {
+        let mut lib = LibraryState::default();
+        lib.history.push(HistoryEntry {
+            video_id: "v1".into(),
+            ..Default::default()
+        });
+        lib.history.push(HistoryEntry {
+            video_id: "v2".into(),
+            ..Default::default()
+        });
+        assert!(lib.remove_history("v1"));
+        assert!(!lib.remove_history("v1"));
+        lib.clear_history();
+        assert!(lib.history.is_empty());
     }
 
     #[test]

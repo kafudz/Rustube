@@ -105,6 +105,18 @@ pub fn search(instance: &str, query: &str, limit: usize) -> Result<Vec<Video>> {
     Ok(videos)
 }
 
+/// Trending videos from an instance (`/api/v1/trending`). YouTube removed
+/// its own `/feed/trending` page (it now redirects home), so this is the
+/// reliable path when a working instance is configured.
+pub fn trending(instance: &str, limit: usize) -> Result<Vec<Video>> {
+    let base = normalize_instance(instance)?;
+    let url = format!("{base}/api/v1/trending?type=default&fields={}", fields());
+    let value = get_json(&url)?;
+    let mut videos = parse_search_response(&value);
+    videos.truncate(limit.clamp(1, 50));
+    Ok(videos)
+}
+
 pub fn channel_videos(instance: &str, channel_id: &str, limit: usize) -> Result<Vec<Video>> {
     if !crate::ytdlp::is_valid_channel_id(channel_id) {
         bail!("Invalid channel ID");

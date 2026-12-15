@@ -332,6 +332,42 @@ impl YtDlp {
         Ok(entries_to_videos(dump.entries))
     }
 
+    /// Trending videos from YouTube's trending feed (flat playlist).
+    pub fn trending(&self, limit: usize) -> Result<Vec<Video>> {
+        let limit = limit.clamp(1, 50);
+        let mut args: Vec<String> = [
+            "--ignore-config",
+            "--dump-single-json",
+            "--flat-playlist",
+            "--skip-download",
+            "--no-warnings",
+            "--no-progress",
+            "--no-colors",
+            "--no-call-home",
+            "--ignore-errors",
+            "--playlist-end",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        args.push(limit.to_string());
+        args.push("https://www.youtube.com/feed/trending".to_owned());
+        let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
+        if !output.status_success {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            bail!(
+                "Trending fetch failed: {}",
+                last_line(&stderr).unwrap_or("unknown yt-dlp error")
+            );
+        }
+        if output.stdout.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Vec::new());
+        }
+        let dump: SearchDump = serde_json::from_slice(&output.stdout)
+            .context("yt-dlp returned invalid JSON for trending")?;
+        Ok(entries_to_videos(dump.entries))
+    }
+
     /// Latest videos from a channel page, via one flat yt-dlp invocation
     /// per channel. Feed refresh calls this sequentially per subscription
     /// and persists results to the cache, so the cost is paid once per

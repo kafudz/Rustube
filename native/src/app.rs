@@ -20,13 +20,15 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Search,
+    Trending,
     Feed,
+    Playlists,
+    History,
     Downloads,
     Library,
     Settings,
     Watch,
 }
-
 struct DownloadTask {
     id: u64,
     video_id: String,
@@ -440,6 +442,12 @@ pub struct RustubeApp {
     rename_text: String,
     delete_confirm: Option<String>,
     invidious_instance_edit: String,
+    trending_videos: Vec<Video>,
+    trending_loading: bool,
+    trending_tried: bool,
+    trending_error: Option<String>,
+    trending_receiver: Option<Receiver<Result<Vec<Video>, String>>>,
+    history_confirm_clear: bool,
 }
 
 impl RustubeApp {
@@ -580,6 +588,12 @@ impl RustubeApp {
             rename_text: String::new(),
             delete_confirm: None,
             invidious_instance_edit,
+            trending_videos: Vec::new(),
+            trending_loading: false,
+            trending_tried: false,
+            trending_error: None,
+            trending_receiver: None,
+            history_confirm_clear: false,
         }
     }
 
@@ -1302,6 +1316,28 @@ impl RustubeApp {
             }
         }
 
+        if let Some(receiver) = &self.trending_receiver {
+            match receiver.try_recv() {
+                Ok(Ok(videos)) => {
+                    self.trending_receiver = None;
+                    self.trending_loading = false;
+                    self.status_message = format!("Loaded {} trending videos", videos.len());
+                    self.trending_videos = videos;
+                }
+                Ok(Err(error)) => {
+                    self.trending_receiver = None;
+                    self.trending_loading = false;
+                    self.trending_error = Some(error.clone());
+                    self.error_message = Some(error);
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.trending_receiver = None;
+                    self.trending_loading = false;
+                }
+            }
+        }
+
         // Integrated mpv player events.
         if self.player.is_some() {
             let mut drained: Vec<PlayerEvent> = Vec::new();
@@ -1645,6 +1681,11 @@ impl RustubeApp {
                     .inner_margin(egui::Margin::symmetric(16, 6)),
             )
             .show(ctx, |ui| {
+                // Compact breakpoints follow window width: drop title/time
+                // text and shrink volume/quality chrome when tight.
+                let bar_w = ui.available_width();
+                let compact = bar_w < 760.0;
+                let very_compact = bar_w < 520.0;
                 ui.vertical(|ui| {
                     // Row 1: transport + title + seek + volume.
                     ui.horizontal(|ui| {
@@ -1661,7 +1702,9 @@ impl RustubeApp {
                         {
                             pip_toggle = true;
                         }
-                        ui.label(RichText::new(session.title.as_str()).strong().size(12.0));
+                        if !very_compact {
+                            ui.label(RichText::new(session.title.as_str()).strong().size(12.0));
+                        }
                         ui.add_space(8.0);
                         if session.duration > 0.0 {
                             let mut pos = session.position;
@@ -1671,15 +1714,17 @@ impl RustubeApp {
                             if ui.add(slider).changed() {
                                 session.handle.seek_absolute(pos);
                             }
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} / {}",
-                                    crate::player::format_time(session.position),
-                                    crate::player::format_time(session.duration)
-                                ))
-                                .size(11.0)
-                                .color(Color32::from_gray(170)),
-                            );
+                            if !very_compact {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} / {}",
+                                        crate::player::format_time(session.position),
+                                        crate::player::format_time(session.duration)
+                                    ))
+                                    .size(11.0)
+                                    .color(Color32::from_gray(170)),
+                                );
+                            }
                         } else if session.ended {
                             ui.label(
                                 RichText::new("Ended")
@@ -1692,7 +1737,10 @@ impl RustubeApp {
                             let vol_slider = egui::Slider::new(&mut volume, 0..=100)
                                 .show_value(false)
                                 .text("");
-                            if ui.add_sized([70.0, 18.0], vol_slider).changed() {
+                            if ui
+                                .add_sized([if compact { 44.0 } else { 70.0 }, 18.0], vol_slider)
+                                .changed()
+                            {
                                 session.volume = volume;
                                 session.handle.set_volume(volume);
                             }
@@ -1741,7 +1789,7 @@ impl RustubeApp {
                             session.handle.screenshot();
                             screenshot_clicked = true;
                         }
-                        if session.video_h > 0 {
+                        if session.video_h > 0 && !compact {
                             ui.label(
                                 RichText::new(format!("{}x{}", session.video_w, session.video_h))
                                     .size(11.0)
@@ -1749,7 +1797,12 @@ impl RustubeApp {
                             );
                         }
                         ui.menu_button(
-                            RichText::new(format!("Quality: {quality_label}")).size(11.0),
+                            RichText::new(if compact {
+                                "Quality".to_owned()
+                            } else {
+                                format!("Quality: {quality_label}")
+                            })
+                            .size(11.0),
                             |ui| {
                                 let items: [(&str, &str); 9] = [
                                     ("auto", "Auto (settings cap)"),
@@ -1914,7 +1967,10 @@ impl RustubeApp {
     }
 
     fn draw_navigation(&mut self, ctx: &egui::Context) {
-        let collapsed = self.sidebar_collapsed;
+        // Auto-collapse on narrow windows (the manual toggle is honoured
+        // again as soon as the window is wide enough).
+        let auto_collapsed = ctx.available_rect().width() < 720.0;
+        let collapsed = self.sidebar_collapsed || auto_collapsed;
         let width = if collapsed { 56.0 } else { 168.0 };
         egui::SidePanel::left("sidebar")
             .resizable(false)
@@ -1926,12 +1982,15 @@ impl RustubeApp {
             )
             .show(ctx, |ui| {
                 ui.vertical(|ui| {
-                    self.sidebar_item(ui, Tab::Search, "⌂", "Home");
-                    self.sidebar_item(ui, Tab::Feed, "▦", "Subscriptions");
-                    self.sidebar_item(ui, Tab::Downloads, "↓", "Downloads");
-                    self.sidebar_item(ui, Tab::Library, "▤", "Library");
+                    self.sidebar_item(ui, collapsed, Tab::Search, "⌂", "Home");
+                    self.sidebar_item(ui, collapsed, Tab::Trending, "▲", "Trending");
+                    self.sidebar_item(ui, collapsed, Tab::Feed, "▦", "Subscriptions");
+                    self.sidebar_item(ui, collapsed, Tab::Playlists, "≣", "Playlists");
+                    self.sidebar_item(ui, collapsed, Tab::History, "◷", "History");
+                    self.sidebar_item(ui, collapsed, Tab::Downloads, "↓", "Downloads");
+                    self.sidebar_item(ui, collapsed, Tab::Library, "▤", "Library");
                     ui.separator();
-                    self.sidebar_item(ui, Tab::Settings, "⚙", "Settings");
+                    self.sidebar_item(ui, collapsed, Tab::Settings, "⚙", "Settings");
                     if !collapsed {
                         ui.add_space(10.0);
                         ui.label(
@@ -1948,8 +2007,14 @@ impl RustubeApp {
             });
     }
 
-    fn sidebar_item(&mut self, ui: &mut egui::Ui, tab: Tab, icon: &str, label: &str) {
-        let collapsed = self.sidebar_collapsed;
+    fn sidebar_item(
+        &mut self,
+        ui: &mut egui::Ui,
+        collapsed: bool,
+        tab: Tab,
+        icon: &str,
+        label: &str,
+    ) {
         let selected =
             self.current_tab == tab || (tab == Tab::Search && self.current_tab == Tab::Watch);
         let fill = if selected {
@@ -2139,6 +2204,221 @@ impl RustubeApp {
                 *subscribe_index = Some(index);
             }
         });
+    }
+
+    fn start_trending(&mut self) {
+        if self.trending_loading {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let ytdlp = self.ytdlp.clone();
+        let invidious = self
+            .settings
+            .invidious_enabled
+            .then(|| self.settings.invidious_instance.clone());
+        self.trending_error = None;
+        self.workers.spawn(move || {
+            let result = match &invidious {
+                Some(instance) => crate::invidious::trending(instance, 24),
+                None => ytdlp.trending(24),
+            }
+            .map_err(|e| e.to_string());
+            let _ = sender.send(result);
+        });
+        self.trending_receiver = Some(receiver);
+        self.trending_loading = true;
+        self.trending_tried = true;
+        self.status_message = "Loading trending…".to_owned();
+    }
+
+    fn draw_trending(&mut self, ui: &mut egui::Ui) {
+        if !self.trending_tried && !self.trending_loading {
+            self.start_trending();
+        }
+        ui.label(
+            RichText::new("Trending")
+                .size(19.0)
+                .strong()
+                .color(Color32::from_rgb(241, 241, 241)),
+        );
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!self.trending_loading, egui::Button::new("↻ Refresh"))
+                .clicked()
+            {
+                self.start_trending();
+            }
+            if self.trending_loading {
+                ui.spinner();
+            }
+        });
+        ui.add_space(10.0);
+        if self.trending_videos.is_empty() && !self.trending_loading {
+            if let Some(error) = &self.trending_error {
+                ui.label(
+                    RichText::new(format!("Could not load trending: {error}"))
+                        .color(Color32::from_rgb(240, 120, 110)),
+                );
+                ui.label(
+                    RichText::new("YouTube removed its /feed/trending page (it now redirects home). Enable a working Invidious instance in Settings to use its /trending endpoint, or retry in case yt-dlp's feed returns.")
+                        .color(Color32::from_gray(160)),
+                );
+            } else {
+                ui.label(
+                    RichText::new("Nothing loaded yet — press Refresh.")
+                        .color(Color32::from_gray(160)),
+                );
+            }
+            return;
+        }
+        let snapshot = self.trending_videos.clone();
+        self.queue_thumbnails(ui.ctx(), &snapshot);
+        if let Some(video) = self.draw_video_grid(ui, &snapshot) {
+            self.open_watch(video, snapshot);
+        }
+    }
+
+    fn draw_history(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new(format!("Watch history ({})", self.library.history.len()))
+                .size(19.0)
+                .strong()
+                .color(Color32::from_rgb(241, 241, 241)),
+        );
+        ui.horizontal(|ui| {
+            if self.history_confirm_clear {
+                if ui
+                    .add(egui::Button::new(
+                        RichText::new("Confirm clear all").color(Color32::from_rgb(255, 120, 110)),
+                    ))
+                    .clicked()
+                {
+                    self.library.clear_history();
+                    self.save_library_best_effort();
+                    self.history_confirm_clear = false;
+                    self.status_message = "History cleared".to_owned();
+                }
+                if ui.button("Cancel").clicked() {
+                    self.history_confirm_clear = false;
+                }
+            } else if !self.library.history.is_empty() && ui.button("Clear all").clicked() {
+                self.history_confirm_clear = true;
+            }
+        });
+        ui.add_space(10.0);
+        if self.library.history.is_empty() {
+            ui.label(
+                RichText::new("Nothing here yet — videos you play are recorded automatically. Imported legacy history appears here too.")
+                    .color(Color32::from_gray(160)),
+            );
+            return;
+        }
+        let entries = self.library.history.clone();
+        let snapshot: Vec<Video> = entries
+            .iter()
+            .map(|h| Video {
+                id: h.video_id.clone(),
+                title: h.title.clone(),
+                url: format!("https://www.youtube.com/watch?v={}", h.video_id),
+                uploader: h.author.clone(),
+                duration: h.duration,
+                thumbnail: Some(crate::model::canonical_thumbnail_url(&h.video_id)),
+                channel_id: Some(h.author_id.clone()),
+                view_count: h.view_count,
+                timestamp: if h.time_watched > 0 {
+                    Some(h.time_watched)
+                } else {
+                    None
+                },
+                ..Video::default()
+            })
+            .collect();
+        self.queue_thumbnails(ui.ctx(), &snapshot);
+
+        let mut open_index: Option<usize> = None;
+        let mut remove_index: Option<usize> = None;
+        for (index, (entry, video)) in entries.iter().zip(snapshot.iter()).enumerate() {
+            ui.horizontal(|ui| {
+                let clicked = draw_thumbnail(
+                    ui,
+                    video,
+                    self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
+                    200.0,
+                );
+                if clicked {
+                    open_index = Some(index);
+                }
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.set_width((ui.available_width() - 60.0).max(120.0));
+                    let resp = ui.add(
+                        egui::Label::new(RichText::new(video.title.as_str()).size(14.0).strong())
+                            .sense(egui::Sense::click()),
+                    );
+                    if resp.clicked() {
+                        open_index = Some(index);
+                    }
+                    let author = if entry.author.is_empty() {
+                        "Unknown channel"
+                    } else {
+                        &entry.author
+                    };
+                    let when = if entry.time_watched > 0 {
+                        format!(" · {}", age_label(entry.time_watched))
+                    } else {
+                        String::new()
+                    };
+                    ui.label(
+                        RichText::new(format!("{author}{when}"))
+                            .size(12.0)
+                            .color(Color32::from_rgb(170, 170, 170)),
+                    );
+                    if let (Some(progress), Some(duration)) = (entry.watch_progress, entry.duration)
+                    {
+                        if duration > 0.0 {
+                            let frac = (progress / duration).clamp(0.0, 1.0) as f32;
+                            ui.add(egui::ProgressBar::new(frac).desired_height(5.0));
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} watched",
+                                    crate::player::format_time(progress)
+                                ))
+                                .size(10.5)
+                                .color(Color32::from_gray(150)),
+                            );
+                        }
+                    }
+                });
+                if ui.small_button("✕").clicked() {
+                    remove_index = Some(index);
+                }
+            });
+            ui.add_space(10.0);
+        }
+        if let Some(index) = remove_index {
+            if let Some(entry) = entries.get(index) {
+                if self.library.remove_history(&entry.video_id.clone()) {
+                    self.save_library_best_effort();
+                    self.status_message = "Removed from history".to_owned();
+                }
+            }
+        }
+        if let Some(index) = open_index {
+            if let Some(video) = snapshot.get(index).cloned() {
+                self.open_watch(video, snapshot.clone());
+            }
+        }
+    }
+
+    fn draw_playlists(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new("Playlists")
+                .size(19.0)
+                .strong()
+                .color(Color32::from_rgb(241, 241, 241)),
+        );
+        ui.add_space(6.0);
+        self.draw_playlist_editor(ui);
     }
 
     fn draw_search(&mut self, ui: &mut egui::Ui) {
@@ -2424,9 +2704,10 @@ impl RustubeApp {
         }
         ui.add_space(6.0);
         let avail = ui.available_width();
-        let left_w = avail * 0.67;
+        let stacked = avail < 900.0;
+        let left_w = if stacked { avail } else { avail * 0.67 };
         let mut captured_rect: Option<(i32, i32, u32, u32)> = None;
-        ui.horizontal(|ui| {
+        let mut draw_left = |ui: &mut egui::Ui| {
             // Main column: player area, title, channel/action row, description.
             ui.allocate_ui_with_layout(
                 egui::Vec2::new(left_w, ui.available_height()),
@@ -2717,8 +2998,8 @@ impl RustubeApp {
                     }
                 },
             );
-
-            ui.add_space(16.0);
+        };
+        let mut draw_right = |ui: &mut egui::Ui| {
             // Up-next rail.
             ui.allocate_ui_with_layout(
                 egui::Vec2::new(ui.available_width(), ui.available_height()),
@@ -2791,7 +3072,20 @@ impl RustubeApp {
                         });
                 },
             );
-        });
+        };
+        if stacked {
+            ui.vertical(|ui| {
+                draw_left(ui);
+                ui.add_space(16.0);
+                draw_right(ui);
+            });
+        } else {
+            ui.horizontal(|ui| {
+                draw_left(ui);
+                ui.add_space(16.0);
+                draw_right(ui);
+            });
+        }
 
         self.video_rect = captured_rect;
         if load_comments_clicked {
@@ -2899,146 +3193,7 @@ impl RustubeApp {
         }
     }
 
-    fn draw_library(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Local library").size(19.0).strong());
-        ui.label(
-            RichText::new("Downloaded files, imported subscriptions and locally recorded history.")
-                .size(12.0)
-                .color(Color32::from_gray(145)),
-        );
-        ui.add_space(10.0);
-        if ui.button("Refresh file list").clicked() {
-            self.refresh_library_files();
-        }
-        ui.add_space(14.0);
-
-        // `library_files` is a cache refreshed on tab entry / download
-        // completion — never scan the filesystem during repaint.
-        let directory = PathBuf::from(self.settings.download_directory.trim());
-        ui.label(RichText::new("Downloaded files").strong());
-        if !directory.is_dir() {
-            ui.label(
-                RichText::new("The download directory does not exist yet.")
-                    .color(Color32::from_gray(135)),
-            );
-        } else if self.library_files.is_empty() {
-            ui.label(
-                RichText::new("No media files found in the download directory.")
-                    .color(Color32::from_gray(135)),
-            );
-        } else {
-            egui::ScrollArea::vertical()
-                .id_salt("library-files")
-                .max_height(180.0)
-                .show(ui, |ui| {
-                    for path in &self.library_files {
-                        let name = path
-                            .file_name()
-                            .unwrap_or_else(|| std::ffi::OsStr::new(""))
-                            .to_string_lossy()
-                            .into_owned();
-                        ui.horizontal(|ui| {
-                            ui.label("♪");
-                            ui.label(name);
-                        });
-                    }
-                });
-        }
-
-        ui.add_space(16.0);
-        ui.label(
-            RichText::new(format!(
-                "Subscriptions ({})",
-                self.library.subscriptions.len()
-            ))
-            .strong(),
-        );
-        let mut unsubscribe_id: Option<String> = None;
-        if self.library.subscriptions.is_empty() {
-            ui.label(RichText::new("None yet. Import legacy FreeTube data from Settings, or subscribe in the legacy app first.").color(Color32::from_gray(135)));
-        } else {
-            egui::ScrollArea::vertical()
-                .id_salt("library-subs")
-                .max_height(180.0)
-                .show(ui, |ui| {
-                    for channel in &self.library.subscriptions {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("●  {}", channel.name));
-                            if ui.small_button("Unsubscribe").clicked() {
-                                unsubscribe_id = Some(channel.id.clone());
-                            }
-                        });
-                    }
-                });
-        }
-        if let Some(channel_id) = unsubscribe_id {
-            if self.library.unsubscribe(&channel_id) {
-                self.save_library_best_effort();
-                self.status_message = "Unsubscribed".to_owned();
-            }
-        }
-
-        ui.add_space(16.0);
-        ui.label(RichText::new(format!("History ({})", self.library.history.len())).strong());
-        if self.library.history.is_empty() {
-            ui.label(RichText::new("Nothing played or imported yet. Videos you open here are recorded automatically.").color(Color32::from_gray(135)));
-        } else {
-            egui::ScrollArea::vertical()
-                .id_salt("library-history")
-                .max_height(220.0)
-                .show(ui, |ui| {
-                    for entry in &self.library.history {
-                        let author = if entry.author.is_empty() {
-                            "Unknown channel"
-                        } else {
-                            &entry.author
-                        };
-                        ui.label(format!("{} — {}", entry.title, author));
-                    }
-                });
-        }
-
-        ui.add_space(16.0);
-        ui.label(RichText::new(format!("Profiles ({})", self.library.profiles.len())).strong());
-        if self.library.profiles.is_empty() {
-            ui.label(RichText::new("None imported yet.").color(Color32::from_gray(135)));
-        } else {
-            let mut activate_id: Option<String> = None;
-            egui::ScrollArea::vertical()
-                .id_salt("library-profiles")
-                .max_height(130.0)
-                .show(ui, |ui| {
-                    for profile in &self.library.profiles {
-                        ui.horizontal(|ui| {
-                            let marker = if profile.id == self.settings.active_profile {
-                                "▶"
-                            } else {
-                                "●"
-                            };
-                            ui.label(format!(
-                                "{marker} {} ({} channels)",
-                                profile.name,
-                                profile.channel_ids.len()
-                            ));
-                            if profile.id != self.settings.active_profile
-                                && ui.small_button("Use").clicked()
-                            {
-                                activate_id = Some(profile.id.clone());
-                            }
-                        });
-                    }
-                });
-            if let Some(id) = activate_id {
-                self.settings.active_profile = id;
-                if let Err(error) = storage::save_settings(&self.settings) {
-                    self.error_message = Some(error.to_string());
-                } else {
-                    self.status_message = "Active profile changed".to_owned();
-                }
-            }
-        }
-
-        ui.add_space(16.0);
+    fn draw_playlist_editor(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new(format!("Playlists ({})", self.library.playlists.len())).strong());
         // Create-playlist row.
         ui.horizontal(|ui| {
@@ -3191,6 +3346,152 @@ impl RustubeApp {
                 self.save_library_best_effort();
                 self.status_message = "Removed from playlist".to_owned();
             }
+        }
+    }
+
+    fn draw_library(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Local library").size(19.0).strong());
+        ui.label(
+            RichText::new("Downloaded files, imported subscriptions and locally recorded history.")
+                .size(12.0)
+                .color(Color32::from_gray(145)),
+        );
+        ui.add_space(10.0);
+        if ui.button("Refresh file list").clicked() {
+            self.refresh_library_files();
+        }
+        ui.add_space(14.0);
+
+        // `library_files` is a cache refreshed on tab entry / download
+        // completion — never scan the filesystem during repaint.
+        let directory = PathBuf::from(self.settings.download_directory.trim());
+        ui.label(RichText::new("Downloaded files").strong());
+        if !directory.is_dir() {
+            ui.label(
+                RichText::new("The download directory does not exist yet.")
+                    .color(Color32::from_gray(135)),
+            );
+        } else if self.library_files.is_empty() {
+            ui.label(
+                RichText::new("No media files found in the download directory.")
+                    .color(Color32::from_gray(135)),
+            );
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("library-files")
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    for path in &self.library_files {
+                        let name = path
+                            .file_name()
+                            .unwrap_or_else(|| std::ffi::OsStr::new(""))
+                            .to_string_lossy()
+                            .into_owned();
+                        ui.horizontal(|ui| {
+                            ui.label("♪");
+                            ui.label(name);
+                        });
+                    }
+                });
+        }
+
+        ui.add_space(16.0);
+        ui.label(
+            RichText::new(format!(
+                "Subscriptions ({})",
+                self.library.subscriptions.len()
+            ))
+            .strong(),
+        );
+        let mut unsubscribe_id: Option<String> = None;
+        if self.library.subscriptions.is_empty() {
+            ui.label(RichText::new("None yet. Import legacy FreeTube data from Settings, or subscribe in the legacy app first.").color(Color32::from_gray(135)));
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("library-subs")
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    for channel in &self.library.subscriptions {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("●  {}", channel.name));
+                            if ui.small_button("Unsubscribe").clicked() {
+                                unsubscribe_id = Some(channel.id.clone());
+                            }
+                        });
+                    }
+                });
+        }
+        if let Some(channel_id) = unsubscribe_id {
+            if self.library.unsubscribe(&channel_id) {
+                self.save_library_best_effort();
+                self.status_message = "Unsubscribed".to_owned();
+            }
+        }
+
+        ui.add_space(16.0);
+        ui.label(RichText::new(format!("History ({})", self.library.history.len())).strong());
+        if self.library.history.is_empty() {
+            ui.label(RichText::new("Nothing played or imported yet. Videos you open here are recorded automatically.").color(Color32::from_gray(135)));
+        } else {
+            egui::ScrollArea::vertical()
+                .id_salt("library-history")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    for entry in &self.library.history {
+                        let author = if entry.author.is_empty() {
+                            "Unknown channel"
+                        } else {
+                            &entry.author
+                        };
+                        ui.label(format!("{} — {}", entry.title, author));
+                    }
+                });
+        }
+
+        ui.add_space(16.0);
+        ui.label(RichText::new(format!("Profiles ({})", self.library.profiles.len())).strong());
+        if self.library.profiles.is_empty() {
+            ui.label(RichText::new("None imported yet.").color(Color32::from_gray(135)));
+        } else {
+            let mut activate_id: Option<String> = None;
+            egui::ScrollArea::vertical()
+                .id_salt("library-profiles")
+                .max_height(130.0)
+                .show(ui, |ui| {
+                    for profile in &self.library.profiles {
+                        ui.horizontal(|ui| {
+                            let marker = if profile.id == self.settings.active_profile {
+                                "▶"
+                            } else {
+                                "●"
+                            };
+                            ui.label(format!(
+                                "{marker} {} ({} channels)",
+                                profile.name,
+                                profile.channel_ids.len()
+                            ));
+                            if profile.id != self.settings.active_profile
+                                && ui.small_button("Use").clicked()
+                            {
+                                activate_id = Some(profile.id.clone());
+                            }
+                        });
+                    }
+                });
+            if let Some(id) = activate_id {
+                self.settings.active_profile = id;
+                if let Err(error) = storage::save_settings(&self.settings) {
+                    self.error_message = Some(error.to_string());
+                } else {
+                    self.status_message = "Active profile changed".to_owned();
+                }
+            }
+        }
+
+        ui.add_space(16.0);
+        ui.label(RichText::new(format!("Playlists ({})", self.library.playlists.len())).strong());
+        if ui.button("Open Playlists page").clicked() {
+            self.current_tab = Tab::Playlists;
         }
 
         ui.add_space(16.0);
@@ -3414,7 +3715,10 @@ impl eframe::App for RustubeApp {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                     .show(ui, |ui| match self.current_tab {
                         Tab::Search => self.draw_search(ui),
+                        Tab::Trending => self.draw_trending(ui),
                         Tab::Feed => self.draw_feed(ui),
+                        Tab::Playlists => self.draw_playlists(ui),
+                        Tab::History => self.draw_history(ui),
                         Tab::Watch => self.draw_watch(ui),
                         Tab::Downloads => self.draw_downloads(ui),
                         Tab::Library => self.draw_library(ui),
@@ -3437,6 +3741,7 @@ impl eframe::App for RustubeApp {
 
         if !self.version_checked
             || self.busy
+            || self.trending_loading
             || self.player.is_some()
             || self.import_receiver.is_some()
             || self.feed_receiver.is_some()
