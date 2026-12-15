@@ -1,7 +1,3 @@
-<p align="center">
-  <img alt="" src="_icons/logoColor.svg" width=420 align="center">
-</p>
-
 # Rustube
 
 A native Rust YouTube client with privacy in mind — no Electron, no Chromium, no Node.js, no Vue. Watch YouTube without advertisements and reduce Google tracking by avoiding a logged-in browser session.
