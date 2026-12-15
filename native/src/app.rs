@@ -1969,35 +1969,52 @@ impl RustubeApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("☰").size(16.0))
-                                .fill(Color32::TRANSPARENT),
-                        )
-                        .clicked()
-                    {
-                        toggle_sidebar = true;
-                    }
-                    ui.add_space(4.0);
-                    // Logo: red play badge + wordmark.
-                    egui::Frame::default()
-                        .fill(Color32::from_rgb(255, 0, 51))
-                        .corner_radius(egui::CornerRadius::same(5))
-                        .inner_margin(egui::Margin::symmetric(6, 3))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new("▶").color(Color32::WHITE).size(11.0).strong());
-                        });
-                    ui.label(
-                        RichText::new("Rustube")
-                            .size(17.0)
-                            .strong()
-                            .color(Color32::from_rgb(241, 241, 241)),
+                    // Equal side slots so the search pill lands on the
+                    // true window centre regardless of group widths.
+                    let total_w = ui.available_width();
+                    let side_w = (total_w * 0.24).clamp(170.0, 250.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(side_w, 38.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("☰").size(16.0))
+                                        .fill(Color32::TRANSPARENT),
+                                )
+                                .clicked()
+                            {
+                                toggle_sidebar = true;
+                            }
+                            ui.add_space(4.0);
+                            // Logo: red play badge + wordmark.
+                            // Square badge (no rounding).
+                            egui::Frame::default()
+                                .fill(Color32::from_rgb(255, 0, 51))
+                                .inner_margin(egui::Margin::symmetric(6, 3))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new("▶")
+                                            .color(Color32::WHITE)
+                                            .size(11.0)
+                                            .strong(),
+                                    );
+                                });
+                            ui.label(
+                                RichText::new("Rustube")
+                                    .size(17.0)
+                                    .strong()
+                                    .color(Color32::from_rgb(241, 241, 241)),
+                            );
+                        },
                     );
 
                     // Centered pill search (YouTube-style): input + attached button.
-                    let avail = ui.available_width();
-                    // Leave room for the right-hand group (~230px).
-                    let search_w = ((avail - 240.0) * 0.72).clamp(220.0, 560.0);
+                    // Middle slot is flanked by equal side slots, so centering
+                    // the pill inside it centres it in the window.
+                    let center_w = (total_w - side_w * 2.0).max(220.0);
+                    let search_w = (center_w * 0.92).clamp(180.0, 640.0);
+                    ui.add_space(((center_w - search_w) / 2.0).max(0.0));
                     ui.allocate_ui_with_layout(
                         Vec2::new(search_w, 38.0),
                         Layout::centered_and_justified(egui::Direction::LeftToRight),
@@ -2051,12 +2068,6 @@ impl RustubeApp {
                         {
                             go_feed = true;
                         }
-                        let version = self.yt_dlp_version.as_deref().unwrap_or("checking yt-dlp…");
-                        ui.label(
-                            RichText::new(format!("yt-dlp {version}"))
-                                .size(10.0)
-                                .color(Color32::from_gray(130)),
-                        );
                     });
                 });
             });
