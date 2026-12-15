@@ -3,7 +3,7 @@ use crate::{
     model::{DownloadEvent, HistoryEntry, Video},
     player::{PlayerEvent, PlayerHandle},
     storage::{self, LibraryState, Settings},
-    ytdlp::{format_selector, YtDlp},
+    ytdlp::YtDlp,
 };
 use eframe::egui::{self, Align, Color32, Layout, RichText, Stroke, Vec2};
 use std::{
@@ -112,6 +112,13 @@ struct PlayerSession {
     paused: bool,
     ended: bool,
     volume: i64,
+    speed: f64,
+    loop_on: bool,
+    fullscreen: bool,
+    video_w: u32,
+    video_h: u32,
+    /// Seek target applied once the (re)loaded file reports a duration.
+    seek_on_load: f64,
     last_saved_progress: f64,
 }
 
@@ -402,6 +409,8 @@ pub struct RustubeApp {
     video_rect: Option<(i32, i32, u32, u32)>,
     /// Counter for unique mpv IPC socket paths.
     mpv_counter: u64,
+    /// Position to seek to after a quality-change respawn.
+    pending_seek: f64,
     /// All detached worker threads (see `Workers`).
     workers: Workers,
     /// YouTube-style layout state.
@@ -546,6 +555,7 @@ impl RustubeApp {
             embed_failed: false,
             video_rect: None,
             mpv_counter: 0,
+            pending_seek: 0.0,
             workers,
             sidebar_collapsed: false,
             searched: false,
@@ -772,9 +782,10 @@ impl RustubeApp {
     }
 
     /// Stop the integrated mpv session: save progress, quit mpv, join its
-    /// IPC threads (bounded), and reap the process via the worker registry.
+    /// IPC threads (bounded), reap the process via the worker registry,
+    /// and only then destroy the embed child window. Destroying the X11
+    /// surface first leaves mpv stuck in X teardown and orphaned.
     fn stop_player(&mut self) {
-        self.clear_embed();
         self.save_player_progress();
         if let Some(session) = self.player.take() {
             let PlayerSession {
@@ -786,6 +797,31 @@ impl RustubeApp {
                 let _ = child.wait();
             });
         }
+        self.clear_embed();
+    }
+
+    /// Change the playback quality preference and restart the current
+    /// video at the chosen format (position preserved via `pending_seek`).
+    fn apply_quality(&mut self, quality: String) {
+        self.settings.quality_override = quality;
+        if let Err(error) = storage::save_settings(&self.settings) {
+            eprintln!("rustube: could not save quality preference: {error}");
+        }
+        let Some(session) = &self.player else {
+            return;
+        };
+        let position = session.position;
+        let Some(current) = self.watch.clone().filter(|w| w.id == session.video_id) else {
+            return;
+        };
+        self.pending_seek = position;
+        self.stop_player();
+        self.play_video(&current);
+        self.status_message = format!(
+            "Quality: {} (restarted at {})",
+            self.settings.quality_override,
+            crate::player::format_time(position)
+        );
     }
 
     fn play_video(&mut self, video: &Video) {
@@ -806,6 +842,11 @@ impl RustubeApp {
                 session.position = 0.0;
                 session.duration = 0.0;
                 session.ended = false;
+                session.video_w = 0;
+                session.video_h = 0;
+                session.seek_on_load = 0.0;
+                session.handle.set_speed(1.0);
+                session.speed = 1.0;
                 session.last_saved_progress = 0.0;
             }
             self.status_message = format!("Playing {}", video.title);
@@ -824,7 +865,21 @@ impl RustubeApp {
             .arg("--hwdec=auto-safe")
             .arg(format!(
                 "--ytdl-format={}",
-                format_selector(self.settings.max_height)
+                crate::ytdlp::player_format(
+                    &self.settings.quality_override,
+                    self.settings.max_height
+                )
+            ))
+            .arg("--screenshot-format=png")
+            .arg(format!(
+                "--screenshot-directory={}",
+                dirs::picture_dir()
+                    .unwrap_or_else(|| {
+                        dirs::home_dir()
+                            .unwrap_or_else(|| PathBuf::from("."))
+                            .join("Pictures")
+                    })
+                    .display()
             ))
             .arg("--title=Rustube");
         if self.settings.sponsorblock {
@@ -924,8 +979,15 @@ impl RustubeApp {
                             paused: false,
                             ended: false,
                             volume: 80,
+                            speed: 1.0,
+                            loop_on: false,
+                            fullscreen: false,
+                            video_w: 0,
+                            video_h: 0,
+                            seek_on_load: self.pending_seek,
                             last_saved_progress: 0.0,
                         });
+                        self.pending_seek = 0.0;
                         self.status_message = format!("Playing {} (mpv)", video.title);
                     }
                     None => {
@@ -1270,6 +1332,28 @@ impl RustubeApp {
                                 "duration" => {
                                     if let Some(v) = value.as_f64() {
                                         session.duration = v;
+                                        if session.seek_on_load > 0.0 && v > 0.0 {
+                                            let target = session.seek_on_load.min(v);
+                                            session.handle.seek_absolute(target);
+                                            session.seek_on_load = 0.0;
+                                        }
+                                    }
+                                }
+                                "fullscreen" => {
+                                    if let Some(v) = value.as_bool() {
+                                        session.fullscreen = v;
+                                    }
+                                }
+                                "video-params" => {
+                                    if let Some(w) =
+                                        value.get("w").and_then(serde_json::Value::as_u64)
+                                    {
+                                        session.video_w = w as u32;
+                                    }
+                                    if let Some(h) =
+                                        value.get("h").and_then(serde_json::Value::as_u64)
+                                    {
+                                        session.video_h = h as u32;
                                     }
                                 }
                                 "pause" => {
@@ -1304,7 +1388,6 @@ impl RustubeApp {
                 }
             }
             if disconnected {
-                self.clear_embed();
                 self.save_player_progress();
                 if let Some(session) = self.player.take() {
                     let PlayerSession {
@@ -1315,6 +1398,7 @@ impl RustubeApp {
                         let _ = child.wait();
                     });
                 }
+                self.clear_embed();
                 self.status_message = "Playback ended".to_owned();
             }
         }
@@ -1544,69 +1628,147 @@ impl RustubeApp {
         };
         let embed_present = self.embed.is_some();
         let pip_active = self.pip;
+        let quality_label = match self.settings.quality_override.as_str() {
+            "audio" => "Audio".to_owned(),
+            "auto" | "" => format!("Auto (≤{}p)", self.settings.max_height),
+            other => format!("{other}p"),
+        };
         let mut stop_clicked = false;
         let mut pip_toggle = false;
+        let mut screenshot_clicked = false;
+        let mut quality_pick: Option<String> = None;
         egui::TopBottomPanel::bottom("player")
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(24, 25, 30))
                     .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
-                    .inner_margin(egui::Margin::symmetric(16, 7)),
+                    .inner_margin(egui::Margin::symmetric(16, 6)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.button(if session.paused { "▶" } else { "⏸" }).clicked() {
-                        session.handle.set_pause(!session.paused);
-                    }
-                    if ui.button("⏹").clicked() {
-                        stop_clicked = true;
-                    }
-                    if embed_present
-                        && ui
-                            .button(if pip_active { "Exit PiP" } else { "PiP" })
-                            .clicked()
-                    {
-                        pip_toggle = true;
-                    }
-                    ui.label(RichText::new(session.title.as_str()).strong().size(12.0));
-                    ui.add_space(8.0);
-                    if session.duration > 0.0 {
-                        let mut pos = session.position;
-                        let slider = egui::Slider::new(&mut pos, 0.0..=session.duration)
-                            .show_value(false)
-                            .text("");
-                        if ui.add(slider).changed() {
-                            session.handle.seek_absolute(pos);
+                ui.vertical(|ui| {
+                    // Row 1: transport + title + seek + volume.
+                    ui.horizontal(|ui| {
+                        if ui.button(if session.paused { "▶" } else { "⏸" }).clicked() {
+                            session.handle.set_pause(!session.paused);
                         }
-                        ui.label(
-                            RichText::new(format!(
-                                "{} / {}",
-                                crate::player::format_time(session.position),
-                                crate::player::format_time(session.duration)
-                            ))
-                            .size(11.0)
-                            .color(Color32::from_gray(170)),
-                        );
-                    } else if session.ended {
-                        ui.label(
-                            RichText::new("Ended")
+                        if ui.button("⏹").clicked() {
+                            stop_clicked = true;
+                        }
+                        if embed_present
+                            && ui
+                                .button(if pip_active { "Exit PiP" } else { "PiP" })
+                                .clicked()
+                        {
+                            pip_toggle = true;
+                        }
+                        ui.label(RichText::new(session.title.as_str()).strong().size(12.0));
+                        ui.add_space(8.0);
+                        if session.duration > 0.0 {
+                            let mut pos = session.position;
+                            let slider = egui::Slider::new(&mut pos, 0.0..=session.duration)
+                                .show_value(false)
+                                .text("");
+                            if ui.add(slider).changed() {
+                                session.handle.seek_absolute(pos);
+                            }
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} / {}",
+                                    crate::player::format_time(session.position),
+                                    crate::player::format_time(session.duration)
+                                ))
                                 .size(11.0)
                                 .color(Color32::from_gray(170)),
-                        );
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let mut volume = session.volume;
-                        let vol_slider = egui::Slider::new(&mut volume, 0..=100)
-                            .show_value(false)
-                            .text("");
-                        if ui.add_sized([70.0, 18.0], vol_slider).changed() {
-                            session.volume = volume;
-                            session.handle.set_volume(volume);
+                            );
+                        } else if session.ended {
+                            ui.label(
+                                RichText::new("Ended")
+                                    .size(11.0)
+                                    .color(Color32::from_gray(170)),
+                            );
                         }
-                        ui.label(
-                            RichText::new("Vol")
-                                .size(11.0)
-                                .color(Color32::from_gray(140)),
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let mut volume = session.volume;
+                            let vol_slider = egui::Slider::new(&mut volume, 0..=100)
+                                .show_value(false)
+                                .text("");
+                            if ui.add_sized([70.0, 18.0], vol_slider).changed() {
+                                session.volume = volume;
+                                session.handle.set_volume(volume);
+                            }
+                            ui.label(
+                                RichText::new("Vol")
+                                    .size(11.0)
+                                    .color(Color32::from_gray(140)),
+                            );
+                        });
+                    });
+                    // Row 2: skip, speed, loop, fullscreen, screenshot, quality.
+                    ui.horizontal(|ui| {
+                        if ui.small_button("-10s").clicked() {
+                            session.handle.seek_relative(-10.0);
+                        }
+                        if ui.small_button("+10s").clicked() {
+                            session.handle.seek_relative(10.0);
+                        }
+                        if ui.small_button(format!("{}x", session.speed)).clicked() {
+                            const PRESETS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+                            let next = PRESETS
+                                .iter()
+                                .find(|p| **p > session.speed + 0.01)
+                                .copied()
+                                .unwrap_or(PRESETS[0]);
+                            session.speed = next;
+                            session.handle.set_speed(next);
+                        }
+                        let loop_btn = egui::Button::new(RichText::new("Loop").size(11.0))
+                            .fill(if session.loop_on {
+                                Color32::from_rgb(172, 44, 54)
+                            } else {
+                                Color32::from_rgb(39, 39, 39)
+                            })
+                            .small();
+                        if ui.add(loop_btn).clicked() {
+                            session.loop_on = !session.loop_on;
+                            session.handle.set_loop(session.loop_on);
+                        }
+                        if ui.small_button("⛶").clicked() {
+                            let next = !session.fullscreen;
+                            session.fullscreen = next;
+                            session.handle.set_fullscreen(next);
+                        }
+                        if ui.small_button("📷").clicked() {
+                            session.handle.screenshot();
+                            screenshot_clicked = true;
+                        }
+                        if session.video_h > 0 {
+                            ui.label(
+                                RichText::new(format!("{}x{}", session.video_w, session.video_h))
+                                    .size(11.0)
+                                    .color(Color32::from_gray(150)),
+                            );
+                        }
+                        ui.menu_button(
+                            RichText::new(format!("Quality: {quality_label}")).size(11.0),
+                            |ui| {
+                                let items: [(&str, &str); 9] = [
+                                    ("auto", "Auto (settings cap)"),
+                                    ("2160", "2160p 4K"),
+                                    ("1440", "1440p"),
+                                    ("1080", "1080p"),
+                                    ("720", "720p"),
+                                    ("480", "480p"),
+                                    ("360", "360p"),
+                                    ("240", "240p"),
+                                    ("audio", "Audio only"),
+                                ];
+                                for (value, label) in items {
+                                    if ui.button(label).clicked() {
+                                        quality_pick = Some(value.to_owned());
+                                        ui.close_menu();
+                                    }
+                                }
+                            },
                         );
                     });
                 });
@@ -1617,6 +1779,14 @@ impl RustubeApp {
                 embed.set_pip(new_pip);
             }
             self.pip = new_pip;
+        }
+        if screenshot_clicked {
+            self.status_message = "Screenshot requested (saved to Pictures)".to_owned();
+        }
+        if let Some(quality) = quality_pick {
+            if quality != self.settings.quality_override {
+                self.apply_quality(quality);
+            }
         }
         if stop_clicked {
             self.stop_player();

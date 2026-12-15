@@ -30,6 +30,9 @@ pub struct Settings {
     pub invidious_enabled: bool,
     /// Invidious instance host (e.g. `inv.nadeko.net`); used only when enabled.
     pub invidious_instance: String,
+    /// Player quality preference: `"auto"` (settings cap), a height cap
+    /// (`"1080"`, `"720"`, …), or `"audio"` (audio-only).
+    pub quality_override: String,
 }
 
 fn default_max_height() -> u32 {
@@ -48,6 +51,7 @@ impl Default for Settings {
             dearrow: false,
             invidious_enabled: false,
             invidious_instance: String::new(),
+            quality_override: "auto".to_owned(),
         }
     }
 }

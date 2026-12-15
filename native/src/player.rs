@@ -86,6 +86,26 @@ impl PlayerHandle {
         self.send(json!({"command": ["seek", seconds, "absolute"]}).to_string());
     }
 
+    pub fn seek_relative(&self, seconds: f64) {
+        self.send(json!({"command": ["seek", seconds, "relative"]}).to_string());
+    }
+
+    pub fn set_speed(&self, speed: f64) {
+        self.send(set_property("speed", json!(speed)));
+    }
+
+    pub fn set_loop(&self, on: bool) {
+        self.send(set_property("loop", json!(if on { "inf" } else { "no" })));
+    }
+
+    pub fn set_fullscreen(&self, on: bool) {
+        self.send(set_property("fullscreen", json!(on)));
+    }
+
+    pub fn screenshot(&self) {
+        self.send(json!({"command": ["screenshot"]}).to_string());
+    }
+
     pub fn set_volume(&self, volume: i64) {
         self.send(set_property("volume", json!(volume.clamp(0, 100))));
     }
@@ -197,6 +217,8 @@ pub fn connect(
         (2, "duration"),
         (3, "pause"),
         (4, "percent-pos"),
+        (5, "fullscreen"),
+        (6, "video-params"),
     ] {
         handle.send(observe_property(name, id));
     }
@@ -448,9 +470,9 @@ mod tests {
             use std::io::BufRead as _;
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut received: Vec<String> = Vec::new();
-            // loadfile + 4 observers, then one client command.
+            // loadfile + 6 observers, then one client command.
             let mut line = String::new();
-            for _ in 0..6 {
+            for _ in 0..8 {
                 line.clear();
                 if reader.read_line(&mut line).unwrap() == 0 {
                     break;

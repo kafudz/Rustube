@@ -85,6 +85,21 @@ pub struct DownloadOptions {
     pub sponsorblock: bool,
 }
 
+/// Effective playback format for a quality preference:
+/// `"auto"` → the settings height cap, `"audio"` → audio-only,
+/// otherwise a numeric height cap (`"1080"`, `"720"`, …).
+/// Unparseable values fall back to the settings cap.
+pub fn player_format(quality: &str, settings_max_height: u32) -> String {
+    match quality.trim() {
+        "audio" => "ba/b".to_owned(),
+        "auto" | "" => format_selector(settings_max_height),
+        other => match other.parse::<u32>() {
+            Ok(height) if height > 0 => format_selector(height),
+            _ => format_selector(settings_max_height),
+        },
+    }
+}
+
 /// SponsorBlock arguments for yt-dlp (`--sponsorblock-mark all` annotates
 /// downloaded files with segment chapters). Empty when disabled.
 pub fn sponsorblock_args(enabled: bool) -> Vec<String> {
@@ -731,7 +746,7 @@ fn parse_progress(line: &str) -> Option<f32> {
 mod tests {
     use super::{
         entries_to_videos, format_selector, is_valid_channel_id, is_valid_video_id, parse_progress,
-        sponsorblock_args, validate_youtube_url,
+        player_format, sponsorblock_args, validate_youtube_url,
     };
 
     #[test]
@@ -824,6 +839,16 @@ mod tests {
         );
         assert!(saw_finished, "missing terminal completion event");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn player_format_mapping() {
+        assert_eq!(player_format("auto", 1080), format_selector(1080));
+        assert_eq!(player_format("", 720), format_selector(720));
+        assert_eq!(player_format("480", 1080), format_selector(480));
+        assert_eq!(player_format("audio", 1080), "ba/b");
+        assert_eq!(player_format("bogus", 720), format_selector(720));
+        assert_eq!(player_format("0", 720), format_selector(720));
     }
 
     #[test]
