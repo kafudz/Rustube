@@ -1749,11 +1749,6 @@ impl RustubeApp {
         let mut screenshot_clicked = false;
         let mut quality_pick: Option<String> = None;
         let mut perf_pick: Option<String> = None;
-        let quality_label = match self.settings.quality_override.as_str() {
-            "audio" => "Audio".to_owned(),
-            "auto" | "" => format!("Auto (≤{}p)", self.settings.max_height),
-            other => format!("{other}p"),
-        };
         // Compact breakpoints follow window width: drop title/time
         // text and shrink quality chrome when tight.
         let bar_w = ui.available_width();
@@ -1770,7 +1765,13 @@ impl RustubeApp {
                 }
                 if embed_present
                     && ui
-                        .button(if pip_active { "Exit PiP" } else { "PiP" })
+                        .add(
+                            egui::Button::new(RichText::new("▣").size(13.0)).fill(if pip_active {
+                                Color32::from_rgb(172, 44, 54)
+                            } else {
+                                Color32::TRANSPARENT
+                            }),
+                        )
                         .clicked()
                 {
                     pip_toggle = true;
@@ -1805,10 +1806,10 @@ impl RustubeApp {
             });
             // Row 2: skip, speed, loop, fullscreen, screenshot, quality.
             ui.horizontal(|ui| {
-                if ui.small_button("-10s").clicked() {
+                if ui.small_button("‹10").clicked() {
                     session.handle.seek_relative(-10.0);
                 }
-                if ui.small_button("+10s").clicked() {
+                if ui.small_button("10›").clicked() {
                     session.handle.seek_relative(10.0);
                 }
                 if ui.small_button(format!("{}x", session.speed)).clicked() {
@@ -1821,7 +1822,7 @@ impl RustubeApp {
                     session.speed = next;
                     session.handle.set_speed(next);
                 }
-                let loop_btn = egui::Button::new(RichText::new("Loop").size(11.0))
+                let loop_btn = egui::Button::new(RichText::new("↻").size(13.0))
                     .fill(if session.loop_on {
                         Color32::from_rgb(172, 44, 54)
                     } else {
@@ -1848,56 +1849,37 @@ impl RustubeApp {
                             .color(Color32::from_gray(150)),
                     );
                 }
-                ui.menu_button(
-                    RichText::new(format!(
-                        "Perf: {}",
-                        match self.settings.performance.as_str() {
-                            "lowcpu" => "Low CPU",
-                            "quality" => "Quality",
-                            _ => "Balanced",
+                ui.menu_button(RichText::new("⚡").size(13.0), |ui| {
+                    for (value, label) in [
+                        ("balanced", "Balanced"),
+                        ("lowcpu", "Low CPU (fast decode, bilinear)"),
+                        ("quality", "Quality (high-quality scaling)"),
+                    ] {
+                        if ui.button(label).clicked() {
+                            perf_pick = Some(value.to_owned());
+                            ui.close_menu();
                         }
-                    ))
-                    .size(11.0),
-                    |ui| {
-                        for (value, label) in [
-                            ("balanced", "Balanced"),
-                            ("lowcpu", "Low CPU (fast decode, bilinear)"),
-                            ("quality", "Quality (high-quality scaling)"),
-                        ] {
-                            if ui.button(label).clicked() {
-                                perf_pick = Some(value.to_owned());
-                                ui.close_menu();
-                            }
+                    }
+                });
+                ui.menu_button(RichText::new("HD").size(11.0).strong(), |ui| {
+                    let items: [(&str, &str); 9] = [
+                        ("auto", "Auto (settings cap)"),
+                        ("2160", "2160p 4K"),
+                        ("1440", "1440p"),
+                        ("1080", "1080p"),
+                        ("720", "720p"),
+                        ("480", "480p"),
+                        ("360", "360p"),
+                        ("240", "240p"),
+                        ("audio", "Audio only"),
+                    ];
+                    for (value, label) in items {
+                        if ui.button(label).clicked() {
+                            quality_pick = Some(value.to_owned());
+                            ui.close_menu();
                         }
-                    },
-                );
-                ui.menu_button(
-                    RichText::new(if compact {
-                        "Quality".to_owned()
-                    } else {
-                        format!("Quality: {quality_label}")
-                    })
-                    .size(11.0),
-                    |ui| {
-                        let items: [(&str, &str); 9] = [
-                            ("auto", "Auto (settings cap)"),
-                            ("2160", "2160p 4K"),
-                            ("1440", "1440p"),
-                            ("1080", "1080p"),
-                            ("720", "720p"),
-                            ("480", "480p"),
-                            ("360", "360p"),
-                            ("240", "240p"),
-                            ("audio", "Audio only"),
-                        ];
-                        for (value, label) in items {
-                            if ui.button(label).clicked() {
-                                quality_pick = Some(value.to_owned());
-                                ui.close_menu();
-                            }
-                        }
-                    },
-                );
+                    }
+                });
             });
         });
         if pip_toggle {
@@ -3837,7 +3819,7 @@ impl eframe::App for RustubeApp {
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| match self.current_tab {
                         Tab::Search => self.draw_search(ui),
                         Tab::Trending => self.draw_trending(ui),
