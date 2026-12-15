@@ -365,6 +365,7 @@ pub struct RustubeApp {
     /// current (superseded by a newer search or cancelled) is discarded,
     /// so a slow stale query cannot overwrite fresh results.
     search_receiver: Option<Receiver<SearchReply>>,
+    search_cancel: Option<Arc<AtomicBool>>,
     search_generation: u64,
     download_sender: Sender<DownloadEvent>,
     download_receiver: Receiver<DownloadEvent>,
@@ -426,8 +427,8 @@ pub struct RustubeApp {
     thumbnails: std::collections::HashMap<String, (egui::TextureHandle, egui::Vec2)>,
     thumb_loading: std::collections::HashSet<String>,
     thumb_failed: std::collections::HashSet<String>,
-    thumb_sender: Sender<(String, Result<Vec<u8>, String>)>,
-    thumb_receiver: Receiver<(String, Result<Vec<u8>, String>)>,
+    thumb_sender: Sender<(String, Result<egui::ColorImage, String>)>,
+    thumb_receiver: Receiver<(String, Result<egui::ColorImage, String>)>,
     /// Picture-in-picture mode (X11 embed floating window).
     pip: bool,
     dearrow_sender: Sender<(String, Option<crate::dearrow::Branding>)>,
@@ -533,6 +534,7 @@ impl RustubeApp {
             query: String::new(),
             videos: Vec::new(),
             search_receiver: None,
+            search_cancel: None,
             search_generation: 0,
             download_sender,
             download_receiver,
@@ -670,15 +672,24 @@ impl RustubeApp {
             .settings
             .invidious_enabled
             .then(|| self.settings.invidious_instance.clone());
+        // Kill any superseded search's yt-dlp child instead of letting it
+        // burn a full extraction in the background.
+        if let Some(previous) = &self.search_cancel {
+            previous.store(true, Ordering::Relaxed);
+        }
+        let search_cancel = Arc::new(AtomicBool::new(false));
+        self.search_cancel = Some(search_cancel.clone());
         self.workers.spawn(move || {
             // http:// goes through video_info too, which rejects it with a
             // clear message instead of treating the URL as search text.
             let result = if query.starts_with("https://") || query.starts_with("http://") {
-                ytdlp.video_info(&query).map(|video| vec![video])
+                ytdlp
+                    .video_info_with_cancel(&query, &search_cancel)
+                    .map(|video| vec![video])
             } else if let Some(instance) = &invidious {
                 crate::invidious::search(instance, &query, 20)
             } else {
-                ytdlp.search(&query, 20)
+                ytdlp.search_with_cancel(&query, 20, &search_cancel)
             }
             .map_err(|error| error.to_string());
             let _ = sender.send((generation, result));
@@ -824,11 +835,9 @@ impl RustubeApp {
 
     /// Change the playback quality preference and restart the current
     /// video at the chosen format (position preserved via `pending_seek`).
-    fn apply_quality(&mut self, quality: String) {
-        self.settings.quality_override = quality;
-        if let Err(error) = storage::save_settings(&self.settings) {
-            eprintln!("rustube: could not save quality preference: {error}");
-        }
+    /// Restart the current video (position preserved) so spawn-time mpv
+    /// options — quality format, performance preset — take effect.
+    fn restart_current_playback(&mut self) {
         let Some(session) = &self.player else {
             return;
         };
@@ -839,11 +848,23 @@ impl RustubeApp {
         self.pending_seek = position;
         self.stop_player();
         self.play_video(&current);
-        self.status_message = format!(
-            "Quality: {} (restarted at {})",
-            self.settings.quality_override,
-            crate::player::format_time(position)
-        );
+        self.status_message = format!("Restarted at {}", crate::player::format_time(position));
+    }
+
+    fn apply_quality(&mut self, quality: String) {
+        self.settings.quality_override = quality;
+        if let Err(error) = storage::save_settings(&self.settings) {
+            eprintln!("rustube: could not save quality preference: {error}");
+        }
+        self.restart_current_playback();
+    }
+
+    fn apply_perf(&mut self, preset: String) {
+        self.settings.performance = preset;
+        if let Err(error) = storage::save_settings(&self.settings) {
+            eprintln!("rustube: could not save performance preset: {error}");
+        }
+        self.restart_current_playback();
     }
 
     fn play_video(&mut self, video: &Video) {
@@ -895,7 +916,6 @@ impl RustubeApp {
             // Hardware decode where available (VA-API/QSV on Intel Linux).
             // `auto-safe` refuses hwdec paths mpv deems broken instead of
             // failing playback outright.
-            .arg("--hwdec=auto-safe")
             .arg(format!(
                 "--ytdl-format={}",
                 crate::ytdlp::player_format(
@@ -942,19 +962,17 @@ impl RustubeApp {
         };
         match wid {
             Some(id) => {
-                // OpenGL VO on the child window: mpv's default gpu-next
-                // (Vulkan/libplacebo) swapchain creation fails on a child
-                // window carrying the parent's GL visual
-                // (VK_ERROR_INITIALIZATION_FAILED, black surface), while
-                // GLX shares the parent's visual class.
-                command
-                    .arg(format!("--wid={id}"))
-                    .arg("--vo=gpu")
-                    .arg("--gpu-api=opengl");
+                command.arg(format!("--wid={id}"));
             }
             None => {
                 command.arg("--force-window=yes");
             }
+        }
+        // Performance preset (includes OpenGL VO args when embedded:
+        // mpv's default Vulkan VO cannot create a swapchain on the
+        // GL-visual child window — see player::performance_args).
+        for arg in crate::player::performance_args(&self.settings.performance, wid.is_some()) {
+            command.arg(arg);
         }
         // IPC socket for integrated control (Unix; see player module).
         #[cfg(unix)]
@@ -1569,6 +1587,8 @@ impl RustubeApp {
             let video_id = video_id.clone();
             let url = url.clone();
             self.workers.spawn(move || {
+                // Decode on this worker thread, not the UI thread: a grid of
+                // 20 JPEG decodes on the UI thread causes visible jank.
                 let result = std::process::Command::new("curl")
                     .args([
                         "-fsSL",
@@ -1580,14 +1600,15 @@ impl RustubeApp {
                     ])
                     .stdin(std::process::Stdio::null())
                     .output()
-                    .map(|out| {
+                    .map_err(|e| e.to_string())
+                    .and_then(|out| {
                         if out.status.success() && !out.stdout.is_empty() {
-                            Ok(out.stdout)
+                            decode_thumbnail(&out.stdout)
+                                .ok_or_else(|| "thumbnail decode failed".to_string())
                         } else {
                             Err(format!("curl exited with {}", out.status))
                         }
-                    })
-                    .unwrap_or_else(|e| Err(e.to_string()));
+                    });
                 let _ = sender.send((video_id, result));
                 repaint_ctx.request_repaint();
             });
@@ -1600,24 +1621,15 @@ impl RustubeApp {
             self.thumb_loading.remove(&video_id);
             arrived = true;
             match result {
-                Ok(bytes) => match decode_thumbnail(&bytes) {
-                    Some(image) => {
-                        let size = egui::Vec2::new(image.size[0] as f32, image.size[1] as f32);
-                        let texture = ctx.load_texture(
-                            format!("thumb-{video_id}"),
-                            image,
-                            egui::TextureOptions::LINEAR,
-                        );
-                        self.thumbnails.insert(video_id, (texture, size));
-                    }
-                    None => {
-                        eprintln!(
-                            "rustube: thumbnail decode failed for {video_id} ({} bytes)",
-                            bytes.len()
-                        );
-                        self.thumb_failed.insert(video_id);
-                    }
-                },
+                Ok(image) => {
+                    let size = egui::Vec2::new(image.size[0] as f32, image.size[1] as f32);
+                    let texture = ctx.load_texture(
+                        format!("thumb-{video_id}"),
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    );
+                    self.thumbnails.insert(video_id, (texture, size));
+                }
                 Err(error) => {
                     eprintln!("rustube: thumbnail fetch failed for {video_id}: {error}");
                     self.thumb_failed.insert(video_id);
@@ -1695,6 +1707,7 @@ impl RustubeApp {
         let mut pip_toggle = false;
         let mut screenshot_clicked = false;
         let mut quality_pick: Option<String> = None;
+        let mut perf_pick: Option<String> = None;
         egui::TopBottomPanel::bottom("player")
             .frame(
                 egui::Frame::default()
@@ -1819,6 +1832,29 @@ impl RustubeApp {
                             );
                         }
                         ui.menu_button(
+                            RichText::new(format!(
+                                "Perf: {}",
+                                match self.settings.performance.as_str() {
+                                    "lowcpu" => "Low CPU",
+                                    "quality" => "Quality",
+                                    _ => "Balanced",
+                                }
+                            ))
+                            .size(11.0),
+                            |ui| {
+                                for (value, label) in [
+                                    ("balanced", "Balanced"),
+                                    ("lowcpu", "Low CPU (fast decode, bilinear)"),
+                                    ("quality", "Quality (high-quality scaling)"),
+                                ] {
+                                    if ui.button(label).clicked() {
+                                        perf_pick = Some(value.to_owned());
+                                        ui.close_menu();
+                                    }
+                                }
+                            },
+                        );
+                        ui.menu_button(
                             RichText::new(if compact {
                                 "Quality".to_owned()
                             } else {
@@ -1861,6 +1897,11 @@ impl RustubeApp {
         if let Some(quality) = quality_pick {
             if quality != self.settings.quality_override {
                 self.apply_quality(quality);
+            }
+        }
+        if let Some(preset) = perf_pick {
+            if preset != self.settings.performance {
+                self.apply_perf(preset);
             }
         }
         if stop_clicked {
@@ -3690,6 +3731,9 @@ impl eframe::App for RustubeApp {
         // generation counter — the UI is responsive immediately.
         if self.busy && ctx.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.search_generation = self.search_generation.wrapping_add(1);
+            if let Some(cancel) = &self.search_cancel {
+                cancel.store(true, Ordering::Relaxed);
+            }
             self.search_receiver = None;
             self.busy = false;
             self.status_message = "Search cancelled".to_owned();

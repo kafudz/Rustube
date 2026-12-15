@@ -33,6 +33,9 @@ pub struct Settings {
     /// Player quality preference: `"auto"` (settings cap), a height cap
     /// (`"1080"`, `"720"`, …), or `"audio"` (audio-only).
     pub quality_override: String,
+    /// Player performance preset: `"balanced"`, `"lowcpu"`, or `"quality"`
+    /// (see `player::performance_args`).
+    pub performance: String,
 }
 
 fn default_max_height() -> u32 {
@@ -52,6 +55,7 @@ impl Default for Settings {
             invidious_enabled: false,
             invidious_instance: String::new(),
             quality_override: "auto".to_owned(),
+            performance: "balanced".to_owned(),
         }
     }
 }

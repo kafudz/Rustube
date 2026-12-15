@@ -221,11 +221,26 @@ impl YtDlp {
             .is_none_or(|parent| parent.as_os_str().is_empty())
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn with_executable(executable: PathBuf) -> Self {
+        Self { executable }
+    }
+
     /// Run yt-dlp capturing stdout/stderr, killing it after `timeout`.
-    ///
+    fn run_capture(&self, args: &[String], timeout: Duration) -> Result<CapturedOutput> {
+        self.run_capture_inner(args, timeout, None)
+    }
+
     /// Reader threads drain both pipes concurrently: polling `try_wait`
     /// without reading would deadlock once the child fills a pipe buffer.
-    fn run_capture(&self, args: &[String], timeout: Duration) -> Result<CapturedOutput> {
+    /// When `cancel` is set the child is killed promptly (superseded
+    /// searches must not burn a full extraction to completion).
+    fn run_capture_inner(
+        &self,
+        args: &[String],
+        timeout: Duration,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<CapturedOutput> {
         let mut command = Command::new(&self.executable);
         set_pdeathsig(&mut command);
         let mut child = command
@@ -250,20 +265,38 @@ impl YtDlp {
         });
 
         let start = Instant::now();
-        let (status, timed_out) = loop {
+        let (status, timed_out, cancelled) = loop {
             match child.try_wait().context("could not poll yt-dlp")? {
-                Some(status) => break (status, false),
+                Some(status) => break (status, false, false),
+                None if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) => {
+                    let _ = child.kill();
+                    let status = child.wait().context("could not wait for yt-dlp")?;
+                    break (status, false, true);
+                }
                 None if start.elapsed() > timeout => {
                     let _ = child.kill();
                     let status = child.wait().context("could not wait for yt-dlp")?;
-                    break (status, true);
+                    break (status, true, false);
                 }
                 None => std::thread::sleep(Duration::from_millis(25)),
             }
         };
 
-        let stdout = out_thread.join().unwrap_or_default();
-        let stderr = err_thread.join().unwrap_or_default();
+        // On cancel/timeout the child was killed, but a grandchild (e.g.
+        // yt-dlp's js-runtime) may still hold the pipes open — joining the
+        // readers would block until it exits. Detach them instead; the
+        // captured output is unused on those bail paths anyway.
+        let (stdout, stderr) = if cancelled || timed_out {
+            (Vec::new(), Vec::new())
+        } else {
+            (
+                out_thread.join().unwrap_or_default(),
+                err_thread.join().unwrap_or_default(),
+            )
+        };
+        if cancelled {
+            bail!("yt-dlp operation cancelled");
+        }
         if timed_out {
             bail!(
                 "yt-dlp timed out after {}s (network stall?)",
@@ -288,7 +321,26 @@ impl YtDlp {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     }
 
+    #[allow(dead_code)]
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Video>> {
+        self.search_inner(query, limit, None)
+    }
+
+    pub fn search_with_cancel(
+        &self,
+        query: &str,
+        limit: usize,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Vec<Video>> {
+        self.search_inner(query, limit, Some(cancel))
+    }
+
+    fn search_inner(
+        &self,
+        query: &str,
+        limit: usize,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<Vec<Video>> {
         let query = query.trim();
         if query.is_empty() {
             bail!("Enter a search term first");
@@ -316,7 +368,7 @@ impl YtDlp {
         args.push(limit.to_string());
         args.push(format!("ytsearch{limit}:{query}"));
 
-        let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
+        let output = self.run_capture_inner(&args, CAPTURE_TIMEOUT, cancel)?;
         if !output.status_success {
             let stderr = String::from_utf8_lossy(&output.stderr);
             let details = last_line(&stderr).unwrap_or("unknown yt-dlp error");
@@ -412,7 +464,24 @@ impl YtDlp {
         Ok(entries_to_videos(dump.entries))
     }
 
+    #[allow(dead_code)]
     pub fn video_info(&self, url: &str) -> Result<Video> {
+        self.video_info_inner(url, None)
+    }
+
+    pub fn video_info_with_cancel(
+        &self,
+        url: &str,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Video> {
+        self.video_info_inner(url, Some(cancel))
+    }
+
+    fn video_info_inner(
+        &self,
+        url: &str,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<Video> {
         validate_youtube_url(url)?;
         let args: Vec<String> = [
             "--ignore-config",
@@ -429,7 +498,7 @@ impl YtDlp {
         .map(|s| s.to_string())
         .collect();
 
-        let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
+        let output = self.run_capture_inner(&args, CAPTURE_TIMEOUT, cancel)?;
         if !output.status_success {
             let stderr = String::from_utf8_lossy(&output.stderr);
             bail!(
@@ -885,6 +954,40 @@ mod tests {
         assert_eq!(player_format("audio", 1080), "ba/b");
         assert_eq!(player_format("bogus", 720), format_selector(720));
         assert_eq!(player_format("0", 720), format_selector(720));
+    }
+
+    /// A superseded search must kill its yt-dlp child promptly instead of
+    /// burning a full extraction to completion.
+    #[cfg(unix)]
+    #[test]
+    fn search_cancellation_kills_child_promptly() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+        let dir = std::env::temp_dir().join(format!("freetube-cancel-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stub = dir.join("yt-dlp-sleep");
+        std::fs::write(&stub, "#!/bin/sh\nsleep 30\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let ytdlp = super::YtDlp::with_executable(stub);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel2 = cancel.clone();
+        let handle = std::thread::spawn(move || ytdlp.search_with_cancel("anything", 5, &cancel2));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let started = std::time::Instant::now();
+        cancel.store(true, Ordering::Relaxed);
+        let result = handle.join().unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "took {:?}",
+            started.elapsed()
+        );
+        assert!(result.is_err(), "cancelled search must error");
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

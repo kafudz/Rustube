@@ -384,6 +384,49 @@ impl X11Embed {
     }
 }
 
+/// Playback-performance mpv arguments for a preset:
+/// - `"balanced"`: VAAPI-first hardware decode with auto-safe fallback.
+/// - `"lowcpu"`: same decode path plus software-decoder fast paths
+///   (skip loop filter — the single biggest software-decode saving),
+///   frame-drop instead of catch-up spirals, bilinear scaling, and a
+///   larger demuxer buffer for steadier streaming.
+/// - `"quality"`: high-quality scalers (GPU cost, negligible CPU change).
+///
+/// Embedded mode always forces OpenGL VO (see app.rs wid notes).
+pub fn performance_args(preset: &str, embedded: bool) -> Vec<String> {
+    let mut args: Vec<String> = ["--hwdec=vaapi,auto-safe".to_owned()].into_iter().collect();
+    match preset {
+        "lowcpu" => args.extend(
+            [
+                "--vd-lavc-fast",
+                "--vd-lavc-skiploopfilter=all",
+                "--framedrop=vo",
+                "--scale=bilinear",
+                "--dscale=bilinear",
+                "--cscale=bilinear",
+                "--demuxer-max-bytes=256M",
+            ]
+            .iter()
+            .map(|s| s.to_string()),
+        ),
+        "quality" => args.extend(
+            [
+                "--scale=ewa_lanczossharp",
+                "--dscale=mitchell",
+                "--cscale=ewa_lanczossharp",
+            ]
+            .iter()
+            .map(|s| s.to_string()),
+        ),
+        _ => {}
+    }
+    if embedded {
+        args.push("--vo=gpu".to_owned());
+        args.push("--gpu-api=opengl".to_owned());
+    }
+    args
+}
+
 /// mpv subtitle language preference arg (`--sub-lang=<lang>`), empty when
 /// no preference is set (mpv then picks its default track).
 pub fn caption_args(lang: &str) -> Vec<String> {
@@ -426,6 +469,29 @@ mod tests {
         assert!(parse_event_line(r#"{"event":"end-file","reason":"quit"}"#).is_none());
         assert!(parse_event_line(r#"{"request_id":0,"error":"success"}"#).is_none());
         assert!(parse_event_line("not json").is_none());
+    }
+
+    #[test]
+    fn performance_presets() {
+        use super::performance_args;
+        let balanced = performance_args("balanced", false);
+        assert_eq!(balanced, ["--hwdec=vaapi,auto-safe"]);
+        let embedded = performance_args("balanced", true);
+        assert!(embedded.contains(&"--vo=gpu".to_owned()));
+        assert!(embedded.contains(&"--gpu-api=opengl".to_owned()));
+        let low = performance_args("lowcpu", false);
+        assert!(
+            low.iter().any(|a| a == "--vd-lavc-skiploopfilter=all"),
+            "{low:?}"
+        );
+        assert!(low.iter().any(|a| a == "--framedrop=vo"), "{low:?}");
+        let quality = performance_args("quality", false);
+        assert!(
+            quality.iter().any(|a| a.contains("ewa_lanczos")),
+            "{quality:?}"
+        );
+        // Unknown presets fall back to balanced.
+        assert_eq!(performance_args("bogus", false), balanced);
     }
 
     #[test]
