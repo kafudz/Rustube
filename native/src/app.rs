@@ -1751,21 +1751,29 @@ impl RustubeApp {
         let mut perf_pick: Option<String> = None;
         // Compact breakpoints follow window width: drop title/time
         // text and shrink quality chrome when tight.
+        ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 4.0);
         let bar_w = ui.available_width();
         let compact = bar_w < 760.0;
         let very_compact = bar_w < 520.0;
         ui.vertical(|ui| {
             // Row 1: transport + title + time.
             ui.horizontal(|ui| {
-                if ui.button(if session.paused { "▶" } else { "⏸" }).clicked() {
+                if ui
+                    .add_sized(
+                        [34.0, 28.0],
+                        egui::Button::new(if session.paused { "▶" } else { "⏸" }),
+                    )
+                    .clicked()
+                {
                     session.handle.set_pause(!session.paused);
                 }
-                if ui.button("⏹").clicked() {
+                if ui.add_sized([34.0, 28.0], egui::Button::new("⏹")).clicked() {
                     stop_clicked = true;
                 }
                 if embed_present
                     && ui
-                        .add(
+                        .add_sized(
+                            [34.0, 28.0],
                             egui::Button::new(RichText::new("▣").size(13.0)).fill(if pip_active {
                                 Color32::from_rgb(172, 44, 54)
                             } else {
@@ -1806,13 +1814,25 @@ impl RustubeApp {
             });
             // Row 2: skip, speed, loop, fullscreen, screenshot, quality.
             ui.horizontal(|ui| {
-                if ui.small_button("‹10").clicked() {
+                if ui
+                    .add_sized([34.0, 24.0], egui::Button::new("‹10").small())
+                    .clicked()
+                {
                     session.handle.seek_relative(-10.0);
                 }
-                if ui.small_button("10›").clicked() {
+                if ui
+                    .add_sized([34.0, 24.0], egui::Button::new("10›").small())
+                    .clicked()
+                {
                     session.handle.seek_relative(10.0);
                 }
-                if ui.small_button(format!("{}x", session.speed)).clicked() {
+                if ui
+                    .add_sized(
+                        [34.0, 24.0],
+                        egui::Button::new(format!("{}x", session.speed)).small(),
+                    )
+                    .clicked()
+                {
                     const PRESETS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
                     let next = PRESETS
                         .iter()
@@ -1829,16 +1849,22 @@ impl RustubeApp {
                         Color32::from_rgb(39, 39, 39)
                     })
                     .small();
-                if ui.add(loop_btn).clicked() {
+                if ui.add_sized([34.0, 24.0], loop_btn).clicked() {
                     session.loop_on = !session.loop_on;
                     session.handle.set_loop(session.loop_on);
                 }
-                if ui.small_button("⛶").clicked() {
+                if ui
+                    .add_sized([34.0, 24.0], egui::Button::new("⛶").small())
+                    .clicked()
+                {
                     let next = !session.fullscreen;
                     session.fullscreen = next;
                     session.handle.set_fullscreen(next);
                 }
-                if ui.small_button("📷").clicked() {
+                if ui
+                    .add_sized([34.0, 24.0], egui::Button::new("📷").small())
+                    .clicked()
+                {
                     session.handle.screenshot();
                     screenshot_clicked = true;
                 }
@@ -1849,37 +1875,49 @@ impl RustubeApp {
                             .color(Color32::from_gray(150)),
                     );
                 }
-                ui.menu_button(RichText::new("⚡").size(13.0), |ui| {
-                    for (value, label) in [
-                        ("balanced", "Balanced"),
-                        ("lowcpu", "Low CPU (fast decode, bilinear)"),
-                        ("quality", "Quality (high-quality scaling)"),
-                    ] {
-                        if ui.button(label).clicked() {
-                            perf_pick = Some(value.to_owned());
-                            ui.close_menu();
-                        }
-                    }
-                });
-                ui.menu_button(RichText::new("HD").size(11.0).strong(), |ui| {
-                    let items: [(&str, &str); 9] = [
-                        ("auto", "Auto (settings cap)"),
-                        ("2160", "2160p 4K"),
-                        ("1440", "1440p"),
-                        ("1080", "1080p"),
-                        ("720", "720p"),
-                        ("480", "480p"),
-                        ("360", "360p"),
-                        ("240", "240p"),
-                        ("audio", "Audio only"),
-                    ];
-                    for (value, label) in items {
-                        if ui.button(label).clicked() {
-                            quality_pick = Some(value.to_owned());
-                            ui.close_menu();
-                        }
-                    }
-                });
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(34.0, 24.0),
+                    Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| {
+                        ui.menu_button(RichText::new("⚡").size(13.0), |ui| {
+                            for (value, label) in [
+                                ("balanced", "Balanced"),
+                                ("lowcpu", "Low CPU (fast decode, bilinear)"),
+                                ("quality", "Quality (high-quality scaling)"),
+                            ] {
+                                if ui.button(label).clicked() {
+                                    perf_pick = Some(value.to_owned());
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(34.0, 24.0),
+                    Layout::centered_and_justified(egui::Direction::TopDown),
+                    |ui| {
+                        ui.menu_button(RichText::new("HD").size(11.0).strong(), |ui| {
+                            let items: [(&str, &str); 9] = [
+                                ("auto", "Auto (settings cap)"),
+                                ("2160", "2160p 4K"),
+                                ("1440", "1440p"),
+                                ("1080", "1080p"),
+                                ("720", "720p"),
+                                ("480", "480p"),
+                                ("360", "360p"),
+                                ("240", "240p"),
+                                ("audio", "Audio only"),
+                            ];
+                            for (value, label) in items {
+                                if ui.button(label).clicked() {
+                                    quality_pick = Some(value.to_owned());
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                    },
+                );
             });
         });
         if pip_toggle {
@@ -1920,7 +1958,7 @@ impl RustubeApp {
                 egui::Frame::default()
                     .fill(Color32::from_rgb(24, 25, 30))
                     .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
-                    .inner_margin(egui::Margin::symmetric(16, 6)),
+                    .inner_margin(egui::Margin::symmetric(12, 4)),
             )
             .show(ctx, |ui| self.draw_player_controls(ui));
     }
@@ -2112,11 +2150,7 @@ impl RustubeApp {
                 {
                     clicked = true;
                 }
-                ui.label(
-                    RichText::new(label)
-                        .size(9.0)
-                        .color(Color32::from_gray(180)),
-                );
+                // Icon-only in compact mode (no text label under the icon).
             });
             clicked
         } else {
@@ -2788,7 +2822,7 @@ impl RustubeApp {
                 .fill(Color32::from_rgb(24, 25, 30))
                 .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
                 .corner_radius(egui::CornerRadius::same(5))
-                .inner_margin(egui::Margin::symmetric(12, 6))
+                .inner_margin(egui::Margin::symmetric(10, 4))
                 .show(ui, |ui| self.draw_player_controls(ui));
             ui.add_space(10.0);
         }
