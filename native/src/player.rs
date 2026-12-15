@@ -309,6 +309,25 @@ impl X11Embed {
         self.child
     }
 
+    /// Physical/logical scale of the parent window, measured from X11
+    /// geometry (parent physical width ÷ egui logical width). This is
+    /// authoritative where `pixels_per_point()` can disagree with the
+    /// actual X11 pixel scale (observed: reports 1.25 on a 1.0 display,
+    /// which made the embed overshoot its rect and cover text below).
+    pub fn parent_scale(&self, logical_width: f32) -> f32 {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        if logical_width <= 0.0 {
+            return 1.0;
+        }
+        match self.conn.get_geometry(self.parent) {
+            Ok(reply) => match reply.reply() {
+                Ok(geom) if geom.width > 0 => geom.width as f32 / logical_width,
+                _ => 1.0,
+            },
+            Err(_) => 1.0,
+        }
+    }
+
     /// Map/move to `rect` (physical pixels, relative to parent origin), or
     /// unmap when `None`. No-op when the requested state already applies.
     pub fn sync(&mut self, rect: Option<(i32, i32, u32, u32)>) {
