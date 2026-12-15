@@ -257,7 +257,7 @@ fn draw_thumbnail(
     let painter = ui.painter().clone();
     painter.rect_filled(
         rect,
-        egui::CornerRadius::same(12),
+        egui::CornerRadius::same(17),
         Color32::from_rgb(31, 31, 31),
     );
     match texture {
@@ -291,7 +291,7 @@ fn draw_thumbnail(
         );
         painter.rect_filled(
             badge_rect,
-            egui::CornerRadius::same(4),
+            egui::CornerRadius::same(9),
             Color32::from_black_alpha(200),
         );
         painter.galley(
@@ -465,10 +465,10 @@ impl RustubeApp {
         visuals.widgets.hovered.bg_fill = Color32::from_rgb(45, 47, 55);
         visuals.widgets.active.bg_fill = Color32::from_rgb(56, 59, 69);
         visuals.selection.bg_fill = Color32::from_rgb(172, 44, 54);
-        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(6);
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(6);
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(6);
-        visuals.widgets.active.corner_radius = egui::CornerRadius::same(6);
+        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(11);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(11);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(11);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(11);
         cc.egui_ctx.set_visuals(visuals);
         // Fallback font for icon glyphs (⌂ ▦ ↓ ▤ …) the bundled default
         // font lacks. System DejaVu is present on Linux; silently skipped
@@ -1916,7 +1916,7 @@ impl RustubeApp {
                     // Logo: red play badge + wordmark.
                     egui::Frame::default()
                         .fill(Color32::from_rgb(255, 0, 51))
-                        .corner_radius(egui::CornerRadius::same(5))
+                        .corner_radius(egui::CornerRadius::same(10))
                         .inner_margin(egui::Margin::symmetric(6, 3))
                         .show(ui, |ui| {
                             ui.label(RichText::new("▶").color(Color32::WHITE).size(11.0).strong());
@@ -1939,7 +1939,7 @@ impl RustubeApp {
                             egui::Frame::default()
                                 .fill(Color32::from_rgb(18, 18, 18))
                                 .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
-                                .corner_radius(egui::CornerRadius::same(19))
+                                .corner_radius(egui::CornerRadius::same(24))
                                 .inner_margin(egui::Margin::symmetric(14, 5))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
@@ -2092,7 +2092,7 @@ impl RustubeApp {
             );
             let painter = ui.painter().clone();
             if selected || response.hovered() {
-                painter.rect_filled(rect, egui::CornerRadius::same(10), fill);
+                painter.rect_filled(rect, egui::CornerRadius::same(15), fill);
             }
             let font = egui::FontId::proportional(13.0);
             let text_color = Color32::from_rgb(241, 241, 241);
@@ -2486,7 +2486,7 @@ impl RustubeApp {
                             } else {
                                 Color32::from_rgb(39, 39, 39)
                             })
-                            .corner_radius(egui::CornerRadius::same(8)),
+                            .corner_radius(egui::CornerRadius::same(13)),
                     )
                     .clicked()
                 };
@@ -2774,7 +2774,7 @@ impl RustubeApp {
                     let painter = ui.painter().clone();
                     painter.rect_filled(
                         rect,
-                        egui::CornerRadius::same(12),
+                        egui::CornerRadius::same(17),
                         Color32::from_rgb(31, 31, 31),
                     );
                     let player_texture = self
@@ -2829,7 +2829,7 @@ impl RustubeApp {
                         play = true;
                     }
 
-                    ui.add_space(10.0);
+                    ui.add_space(14.0);
                     ui.label(
                         RichText::new(display_title.as_str())
                             .size(17.0)
@@ -2897,7 +2897,7 @@ impl RustubeApp {
                                 ui.add(
                                     egui::Button::new(RichText::new(label).size(12.0))
                                         .fill(Color32::from_rgb(39, 39, 39))
-                                        .corner_radius(egui::CornerRadius::same(16)),
+                                        .corner_radius(egui::CornerRadius::same(21)),
                                 )
                                 .clicked()
                             };
@@ -2916,7 +2916,7 @@ impl RustubeApp {
                     // Description card.
                     egui::Frame::default()
                         .fill(Color32::from_rgb(39, 39, 39))
-                        .corner_radius(egui::CornerRadius::same(12))
+                        .corner_radius(egui::CornerRadius::same(17))
                         .inner_margin(egui::Margin::symmetric(12, 10))
                         .show(ui, |ui| {
                             ui.set_width(left_w - 24.0);
@@ -2961,7 +2961,7 @@ impl RustubeApp {
                                         } else {
                                             Color32::from_rgb(56, 56, 56)
                                         })
-                                        .corner_radius(egui::CornerRadius::same(8));
+                                        .corner_radius(egui::CornerRadius::same(13));
                                         if ui.add(btn).clicked() {
                                             caption_pick = Some(lang.clone());
                                         }
@@ -2985,6 +2985,8 @@ impl RustubeApp {
                             );
                         });
                     ui.add_space(14.0);
+                    ui.separator();
+                    ui.add_space(6.0);
                     // Comments (loaded on demand via yt-dlp extraction).
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Comments").size(14.0).strong());
