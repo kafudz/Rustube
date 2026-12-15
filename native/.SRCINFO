@@ -1,7 +1,7 @@
 pkgbase = rustube
 	pkgdesc = Native Rust YouTube client powered by yt-dlp
 	pkgver = 0.2.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://gitlab.com/kafudz/freetube-rs
 	arch = x86_64
 	arch = aarch64

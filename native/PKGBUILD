@@ -1,7 +1,7 @@
 # Rustube release package. Build this file from a clean directory.
 pkgname=rustube
 pkgver=0.2.0
-pkgrel=1
+pkgrel=2
 pkgdesc='Native Rust YouTube client powered by yt-dlp'
 arch=('x86_64' 'aarch64')
 url='https://gitlab.com/kafudz/freetube-rs'
@@ -38,6 +38,9 @@ build() {
   # the binary — makepkg function env persistence is not relied upon.
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_INCREMENTAL=0
+  # Remap build-dir paths baked into the binary (panic locations) so the
+  # package contains no $srcdir references (makepkg lint warning).
+  export RUSTFLAGS="--remap-path-prefix=$srcdir=/build"
 
   # Cargo.lock is committed alongside Cargo.toml for reproducible builds.
   cargo build --release --locked --target-dir "$srcdir/cargo-target" --manifest-path Cargo.toml
@@ -48,6 +51,7 @@ check() {
 
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_INCREMENTAL=0
+  export RUSTFLAGS="--remap-path-prefix=$srcdir=/build"
 
   cargo test --locked --target-dir "$srcdir/cargo-target" --manifest-path Cargo.toml
 }

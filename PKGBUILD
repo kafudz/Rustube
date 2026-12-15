@@ -55,6 +55,9 @@ build() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_INCREMENTAL=0
+  # Remap build-dir paths baked into the binary (panic locations) so the
+  # package contains no $srcdir references (makepkg lint warning).
+  export RUSTFLAGS="--remap-path-prefix=$srcdir=/build"
   cargo build --frozen --release --target-dir "$srcdir/cargo-target"
 }
 
@@ -63,6 +66,7 @@ check() {
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_INCREMENTAL=0
+  export RUSTFLAGS="--remap-path-prefix=$srcdir=/build"
   cargo test --frozen --target-dir "$srcdir/cargo-target"
 }
 
