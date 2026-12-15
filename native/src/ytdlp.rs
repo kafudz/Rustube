@@ -171,14 +171,18 @@ fn entries_to_videos(entries: Vec<Option<VideoDump>>) -> Vec<Video> {
 /// (Linux `PR_SET_PDEATHSIG`). Covers SIGKILL of rustube, where `on_exit`
 /// never runs and yt-dlp/mpv would otherwise be orphaned. No-op elsewhere.
 pub fn set_pdeathsig(cmd: &mut std::process::Command) {
+    set_pdeathsig_with_signal(cmd, libc::SIGTERM);
+}
+
+pub fn set_pdeathsig_with_signal(cmd: &mut std::process::Command, signal: i32) {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt as _;
         // SAFETY: the closure only calls async-signal-safe `prctl` between
         // fork and exec, as pre_exec requires.
         unsafe {
-            cmd.pre_exec(|| {
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+            cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, signal) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
                 Ok(())
@@ -187,7 +191,7 @@ pub fn set_pdeathsig(cmd: &mut std::process::Command) {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = cmd;
+        let _ = (cmd, signal);
     }
 }
 

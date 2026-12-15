@@ -999,7 +999,10 @@ impl RustubeApp {
                 self.ytdlp.executable().to_string_lossy()
             ));
         }
-        crate::ytdlp::set_pdeathsig(&mut command);
+        // SIGKILL (not TERM) for mpv: an embedded mpv whose X window dies
+        // with us can wedge in teardown ignoring SIGTERM; SIGKILL cannot
+        // be blocked. Graceful quit still runs first on the normal path.
+        crate::ytdlp::set_pdeathsig_with_signal(&mut command, libc::SIGKILL);
         match command.arg(&url).spawn() {
             Ok(mut child) => {
                 // Try to establish the IPC session; on failure fall back
