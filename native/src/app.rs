@@ -1739,9 +1739,38 @@ impl RustubeApp {
     }
 
     fn draw_player_controls(&mut self, ui: &mut egui::Ui) {
-        let Some(session) = &mut self.player else {
+        if self.player.is_none() {
+            // Normal (stopped) mode: keep the toolbar present but disabled,
+            // so the layout doesn't jump when playback starts/stops.
+            ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 4.0);
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(false, |ui| {
+                    ui.add_sized([34.0, 28.0], egui::Button::new("▶"));
+                    ui.add_sized([34.0, 28.0], egui::Button::new("⏹"));
+                    ui.add_sized([34.0, 24.0], egui::Button::new("‹10").small());
+                    ui.add_sized([34.0, 24.0], egui::Button::new("10›").small());
+                    ui.add_sized([34.0, 24.0], egui::Button::new("1x").small());
+                    ui.add_sized(
+                        [34.0, 24.0],
+                        egui::Button::new(RichText::new("↻").size(13.0)).small(),
+                    );
+                    ui.add_sized([34.0, 24.0], egui::Button::new("⛶").small());
+                    ui.add_sized([34.0, 24.0], egui::Button::new("📷").small());
+                    ui.add_sized([34.0, 24.0], egui::Button::new("⚡").small());
+                    ui.add_sized(
+                        [34.0, 24.0],
+                        egui::Button::new(RichText::new("HD").size(11.0).strong()).small(),
+                    );
+                });
+                ui.label(
+                    RichText::new("No video playing — select a video")
+                        .size(11.0)
+                        .color(Color32::from_gray(140)),
+                );
+            });
             return;
-        };
+        }
+        let session = self.player.as_mut().expect("checked is_some above");
         let embed_present = self.embed.is_some();
         let pip_active = self.pip;
         let mut stop_clicked = false;
@@ -1948,7 +1977,7 @@ impl RustubeApp {
         // On the Watch page the toolbar lives in-page (below the Back
         // arrow, above the video); the bottom bar only shows while
         // browsing other tabs with PiP playback running.
-        if self.current_tab == Tab::Watch {
+        if self.current_tab == Tab::Watch || self.player.is_none() {
             return;
         }
         egui::TopBottomPanel::bottom("player")
@@ -2837,380 +2866,389 @@ impl RustubeApp {
         }
         ui.add_space(6.0);
         // Player toolbar at the top of the video, below the Back arrow
-        // (the bottom panel bar shows only while browsing other tabs).
-        if self.player.is_some() {
-            Self::player_bar_frame().show(ui, |ui| self.draw_player_controls(ui));
-            ui.add_space(10.0);
-        }
+        // (always present on Watch; disabled when nothing is playing).
+        // The bottom panel bar shows only while browsing other tabs.
+        Self::player_bar_frame().show(ui, |ui| self.draw_player_controls(ui));
+        ui.add_space(10.0);
         let avail = ui.available_width();
         let stacked = avail < 900.0;
         let left_w = if stacked { avail } else { avail * 0.67 };
         let mut captured_rect: Option<(i32, i32, u32, u32)> = None;
         let mut draw_left = |ui: &mut egui::Ui| {
-            // Main column: player area, title, channel/action row, description.
-            ui.set_width(left_w);
-            let thumb_h = left_w * 9.0 / 16.0;
-            let (rect, _) =
-                ui.allocate_exact_size(egui::Vec2::new(left_w, thumb_h), egui::Sense::hover());
-            {
-                // Physical-pixel rect for the X11 embed child.
-                // Scale comes from actual X11 geometry (see
-                // X11Embed::parent_scale) — pixels_per_point() can
-                // disagree with the real ratio and overshoot.
-                // Floor (not round) + 1px inset: the child must
-                // never spill past the allocated player area and
-                // cover the title/text laid out below it.
-                let ppi = self
-                    .embed
-                    .as_ref()
-                    .map(|e| e.parent_scale(ui.ctx().screen_rect().width()))
-                    .filter(|s| *s > 0.0)
-                    .unwrap_or_else(|| ui.ctx().pixels_per_point());
-                let x = (rect.left() * ppi).floor() as i32;
-                let y = (rect.top() * ppi).floor() as i32;
-                let w = (rect.width() * ppi).floor().max(0.0) as u32;
-                let h = (rect.height() * ppi).floor().max(0.0) as u32;
-                captured_rect = Some((x + 1, y + 1, w.saturating_sub(2), h.saturating_sub(2)));
-            }
-            let painter = ui.painter().clone();
-            painter.rect_filled(
-                rect,
-                egui::CornerRadius::same(5),
-                Color32::from_rgb(31, 31, 31),
-            );
-            let player_texture = self
-                .thumbnails
-                .get(&format!("{}#dearrow", current.id))
-                .or_else(|| self.thumbnails.get(&current.id));
-            match player_texture {
-                Some((texture, size)) => {
-                    painter.image(texture.id(), rect, cover_uv(*size, rect), Color32::WHITE);
-                }
-                None => {
-                    let galley = painter.layout_no_wrap(
-                        "▶".to_owned(),
-                        egui::FontId::proportional(48.0),
-                        Color32::from_gray(130),
-                    );
-                    painter.galley(
-                        rect.center() - galley.size() / 2.0,
-                        galley,
-                        Color32::from_gray(130),
-                    );
-                }
-            }
-            // NOTE: no ui.put() here — put() allocates a new Ui at the rect
-            // and drags the layout cursor to it, which laid the title out
-            // from inside the player rect (hidden under the embed). Painter
-            // + interact overlays do not move the cursor.
-            if playing_this {
-                let label_rect =
-                    egui::Rect::from_center_size(rect.center(), egui::Vec2::new(360.0, 36.0));
-                painter.rect_filled(
-                    label_rect,
-                    egui::CornerRadius::same(5),
-                    Color32::from_black_alpha(180),
-                );
-                let galley = painter.layout_no_wrap(
-                    "▶ Now playing in mpv — controls in the bar below".to_owned(),
-                    egui::FontId::proportional(13.0),
-                    Color32::WHITE,
-                );
-                painter.galley(
-                    label_rect.center() - galley.size() / 2.0,
-                    galley,
-                    Color32::WHITE,
-                );
-            } else {
-                let btn_rect =
-                    egui::Rect::from_center_size(rect.center(), egui::Vec2::new(110.0, 38.0));
-                let response = ui.interact(
-                    btn_rect,
-                    ui.id().with("watch-play-overlay"),
-                    egui::Sense::click(),
-                );
-                let fill = if response.hovered() {
-                    Color32::from_rgb(62, 62, 62)
-                } else {
-                    Color32::from_rgb(39, 39, 39)
-                };
-                painter.rect_filled(btn_rect, egui::CornerRadius::same(5), fill);
-                let galley = painter.layout_no_wrap(
-                    "▶ Play".to_owned(),
-                    egui::FontId::proportional(14.0),
-                    Color32::WHITE,
-                );
-                painter.galley(
-                    btn_rect.center() - galley.size() / 2.0,
-                    galley,
-                    Color32::WHITE,
-                );
-                if response.clicked() {
-                    play = true;
-                }
-            }
-
-            ui.add_space(18.0);
-            ui.label(
-                RichText::new(display_title.as_str())
-                    .size(17.0)
-                    .strong()
-                    .color(Color32::from_rgb(241, 241, 241)),
-            );
-            if using_dearrow_title {
-                ui.label(
-                    RichText::new(format!("DeArrow title · original: {}", current.title))
-                        .size(11.0)
-                        .color(Color32::from_gray(140)),
-                );
-            }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let channel = if current.uploader.is_empty() {
-                    "Unknown channel"
-                } else {
-                    current.uploader.as_str()
-                };
-                draw_avatar(ui, channel, 36.0);
-                ui.add_space(6.0);
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(channel).size(14.0).strong());
-                    let sub_meta = match (current.view_count, current.timestamp) {
-                        (Some(v), Some(ts)) => {
-                            format!("{} views · {}", fmt_compact(v), age_label(ts))
-                        }
-                        (Some(v), None) => format!("{} views", fmt_compact(v)),
-                        _ => current.duration_label(),
-                    };
-                    ui.label(
-                        RichText::new(sub_meta)
-                            .size(11.0)
-                            .color(Color32::from_rgb(170, 170, 170)),
-                    );
-                });
-                ui.add_space(16.0);
-                if current.channel_id.is_some() {
-                    let (label, bg, fg) = if subscribed {
-                        (
-                            "Subscribed ✓",
-                            Color32::from_rgb(39, 39, 39),
-                            Color32::from_rgb(241, 241, 241),
-                        )
-                    } else {
-                        (
-                            "Subscribe",
-                            Color32::from_rgb(241, 241, 241),
-                            Color32::BLACK,
-                        )
-                    };
-                    if ui
-                        .add(egui::Button::new(RichText::new(label).color(fg).strong()).fill(bg))
-                        .clicked()
-                    {
-                        toggle_subscribe = true;
-                    }
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let pill = |ui: &mut egui::Ui, label: &str| -> bool {
-                        ui.add(
-                            egui::Button::new(RichText::new(label).size(12.0))
-                                .fill(Color32::from_rgb(39, 39, 39))
-                                .corner_radius(egui::CornerRadius::same(5)),
-                        )
-                        .clicked()
-                    };
-                    if pill(ui, "Share") {
-                        share = true;
-                    }
-                    if pill(ui, "+ List") {
-                        list = true;
-                    }
-                    if pill(ui, "⬇ Download") {
-                        download = true;
-                    }
-                });
-            });
-            ui.add_space(12.0);
-            // Chapters/captions card (views + URL text removed by request).
-            if !current.chapters.is_empty() || !current.caption_languages.is_empty() {
-                egui::Frame::default()
-                    .fill(Color32::from_rgb(39, 39, 39))
-                    .corner_radius(egui::CornerRadius::same(5))
-                    .inner_margin(egui::Margin::symmetric(12, 10))
-                    .show(ui, |ui| {
-                        ui.set_width(left_w - 24.0);
-                        if !current.chapters.is_empty() {
-                            ui.add_space(6.0);
-                            ui.label(RichText::new("Chapters").strong().size(12.5));
-                            for ch in &current.chapters {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{}  {}",
-                                        crate::player::format_time(ch.start),
-                                        ch.title
-                                    ))
-                                    .size(12.0)
-                                    .color(Color32::from_rgb(220, 220, 220)),
-                                );
-                            }
-                        }
-                        if !current.caption_languages.is_empty() {
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new("Captions:")
-                                        .size(12.0)
-                                        .color(Color32::from_rgb(220, 220, 220)),
-                                );
-                                for lang in &current.caption_languages {
-                                    let selected = self.settings.caption_lang == *lang;
-                                    let btn =
-                                        egui::Button::new(RichText::new(lang.as_str()).size(11.0))
-                                            .fill(if selected {
-                                                Color32::from_rgb(241, 241, 241)
-                                            } else {
-                                                Color32::from_rgb(56, 56, 56)
-                                            })
-                                            .corner_radius(egui::CornerRadius::same(5));
-                                    if ui.add(btn).clicked() {
-                                        caption_pick = Some(lang.clone());
-                                    }
-                                }
-                                if !self.settings.caption_lang.is_empty()
-                                    && ui.small_button("Auto").clicked()
-                                {
-                                    caption_pick = Some(String::new());
-                                }
-                            });
-                            ui.label(
-                                RichText::new("Applies on next Play (mpv --sub-lang).")
-                                    .size(10.0)
-                                    .color(Color32::from_rgb(160, 160, 160)),
-                            );
-                        }
-                    });
-            }
-            ui.add_space(14.0);
-            ui.separator();
-            ui.add_space(6.0);
-            // Comments (loaded on demand via yt-dlp extraction).
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Comments").size(14.0).strong());
-                if self.comments_loading {
-                    ui.spinner();
-                    ui.label("Loading comments…");
-                } else if self.comments_for.as_deref() == Some(current.id.as_str())
-                    && !self.comments.is_empty()
+            ui.vertical(|ui| {
+                // Main column: player area, title, channel/action row, description.
+                ui.set_width(left_w);
+                let thumb_h = left_w * 9.0 / 16.0;
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::Vec2::new(left_w, thumb_h), egui::Sense::hover());
                 {
-                    ui.label(
-                        RichText::new(format!("({})", self.comments.len()))
-                            .size(11.0)
-                            .color(Color32::from_gray(160)),
-                    );
-                    if ui.small_button("↻ Reload").clicked() {
-                        load_comments_clicked = true;
-                    }
-                } else if ui.small_button("Load comments").clicked() {
-                    load_comments_clicked = true;
+                    // Physical-pixel rect for the X11 embed child.
+                    // Scale comes from actual X11 geometry (see
+                    // X11Embed::parent_scale) — pixels_per_point() can
+                    // disagree with the real ratio and overshoot.
+                    // Floor (not round) + 1px inset: the child must
+                    // never spill past the allocated player area and
+                    // cover the title/text laid out below it.
+                    let ppi = self
+                        .embed
+                        .as_ref()
+                        .map(|e| e.parent_scale(ui.ctx().screen_rect().width()))
+                        .filter(|s| *s > 0.0)
+                        .unwrap_or_else(|| ui.ctx().pixels_per_point());
+                    let x = (rect.left() * ppi).floor() as i32;
+                    let y = (rect.top() * ppi).floor() as i32;
+                    let w = (rect.width() * ppi).floor().max(0.0) as u32;
+                    let h = (rect.height() * ppi).floor().max(0.0) as u32;
+                    captured_rect = Some((x + 1, y + 1, w.saturating_sub(2), h.saturating_sub(2)));
                 }
-            });
-            if self.comments_for.as_deref() == Some(current.id.as_str())
-                && !self.comments.is_empty()
-            {
-                // Height follows the player area size (thumb_h is the
-                // 16:9 player height at the current window width):
-                // comments grow/shrink with the mpv surface.
-                egui::ScrollArea::vertical()
-                    .id_salt("watch-comments")
-                    .max_height((thumb_h * 0.75).clamp(180.0, 520.0))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        for comment in &self.comments {
-                            ui.horizontal(|ui| {
-                                draw_avatar(ui, &comment.author, 28.0);
-                                ui.vertical(|ui| {
-                                    ui.set_width(ui.available_width());
-                                    let mut head = comment.author.clone();
-                                    if let Some(likes) = comment.likes {
-                                        head.push_str(&format!(" · {} likes", fmt_compact(likes)));
-                                    }
-                                    if let Some(ts) = comment.time {
-                                        head.push_str(&format!(" · {}", age_label(ts)));
-                                    }
-                                    ui.label(RichText::new(head).size(11.0).strong());
-                                    ui.label(RichText::new(comment.text.as_str()).size(12.0));
-                                });
-                            });
-                            ui.add_space(8.0);
-                        }
-                    });
-            }
-        };
-        let mut draw_right = |ui: &mut egui::Ui| {
-            // Up-next rail.
-            ui.label(RichText::new("Up next").size(14.0).strong());
-            ui.add_space(8.0);
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for video in &queue {
-                        ui.horizontal(|ui| {
-                            let clicked = draw_thumbnail(
-                                ui,
-                                video,
-                                self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
-                                140.0,
-                            );
-                            if clicked {
-                                open_id = Some(video.id.clone());
-                            }
-                            ui.add_space(8.0);
-                            ui.vertical(|ui| {
-                                ui.set_width(ui.available_width());
-                                let resp = ui.add(
-                                    egui::Label::new(
-                                        RichText::new(video.title.as_str()).size(13.0).strong(),
-                                    )
-                                    .sense(egui::Sense::click()),
-                                );
-                                if resp.clicked() {
-                                    open_id = Some(video.id.clone());
-                                }
-                                let channel = if video.uploader.is_empty() {
-                                    "Unknown"
-                                } else {
-                                    video.uploader.as_str()
-                                };
-                                ui.label(
-                                    RichText::new(channel)
-                                        .size(11.0)
-                                        .color(Color32::from_rgb(170, 170, 170)),
-                                );
-                                let meta = match (video.view_count, video.timestamp) {
-                                    (Some(v), Some(ts)) => {
-                                        format!("{} · {}", fmt_compact(v), age_label(ts))
-                                    }
-                                    _ => video.duration_label(),
-                                };
-                                ui.label(
-                                    RichText::new(meta)
-                                        .size(11.0)
-                                        .color(Color32::from_rgb(170, 170, 170)),
-                                );
-                            });
-                        });
-                        ui.add_space(10.0);
+                let painter = ui.painter().clone();
+                painter.rect_filled(
+                    rect,
+                    egui::CornerRadius::same(5),
+                    Color32::from_rgb(31, 31, 31),
+                );
+                let player_texture = self
+                    .thumbnails
+                    .get(&format!("{}#dearrow", current.id))
+                    .or_else(|| self.thumbnails.get(&current.id));
+                match player_texture {
+                    Some((texture, size)) => {
+                        painter.image(texture.id(), rect, cover_uv(*size, rect), Color32::WHITE);
                     }
-                    if queue.is_empty() {
-                        ui.label(
-                            RichText::new(
-                                "Nothing queued — play a video from Home or Subscriptions.",
-                            )
-                            .size(12.0)
-                            .color(Color32::from_gray(160)),
+                    None => {
+                        let galley = painter.layout_no_wrap(
+                            "▶".to_owned(),
+                            egui::FontId::proportional(48.0),
+                            Color32::from_gray(130),
+                        );
+                        painter.galley(
+                            rect.center() - galley.size() / 2.0,
+                            galley,
+                            Color32::from_gray(130),
                         );
                     }
+                }
+                // NOTE: no ui.put() here — put() allocates a new Ui at the rect
+                // and drags the layout cursor to it, which laid the title out
+                // from inside the player rect (hidden under the embed). Painter
+                // + interact overlays do not move the cursor.
+                if playing_this {
+                    let label_rect =
+                        egui::Rect::from_center_size(rect.center(), egui::Vec2::new(360.0, 36.0));
+                    painter.rect_filled(
+                        label_rect,
+                        egui::CornerRadius::same(5),
+                        Color32::from_black_alpha(180),
+                    );
+                    let galley = painter.layout_no_wrap(
+                        "▶ Now playing in mpv — controls in the bar below".to_owned(),
+                        egui::FontId::proportional(13.0),
+                        Color32::WHITE,
+                    );
+                    painter.galley(
+                        label_rect.center() - galley.size() / 2.0,
+                        galley,
+                        Color32::WHITE,
+                    );
+                } else {
+                    let btn_rect =
+                        egui::Rect::from_center_size(rect.center(), egui::Vec2::new(110.0, 38.0));
+                    let response = ui.interact(
+                        btn_rect,
+                        ui.id().with("watch-play-overlay"),
+                        egui::Sense::click(),
+                    );
+                    let fill = if response.hovered() {
+                        Color32::from_rgb(62, 62, 62)
+                    } else {
+                        Color32::from_rgb(39, 39, 39)
+                    };
+                    painter.rect_filled(btn_rect, egui::CornerRadius::same(5), fill);
+                    let galley = painter.layout_no_wrap(
+                        "▶ Play".to_owned(),
+                        egui::FontId::proportional(14.0),
+                        Color32::WHITE,
+                    );
+                    painter.galley(
+                        btn_rect.center() - galley.size() / 2.0,
+                        galley,
+                        Color32::WHITE,
+                    );
+                    if response.clicked() {
+                        play = true;
+                    }
+                }
+
+                ui.add_space(18.0);
+                ui.label(
+                    RichText::new(display_title.as_str())
+                        .size(17.0)
+                        .strong()
+                        .color(Color32::from_rgb(241, 241, 241)),
+                );
+                if using_dearrow_title {
+                    ui.label(
+                        RichText::new(format!("DeArrow title · original: {}", current.title))
+                            .size(11.0)
+                            .color(Color32::from_gray(140)),
+                    );
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let channel = if current.uploader.is_empty() {
+                        "Unknown channel"
+                    } else {
+                        current.uploader.as_str()
+                    };
+                    draw_avatar(ui, channel, 36.0);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(channel).size(14.0).strong());
+                        let sub_meta = match (current.view_count, current.timestamp) {
+                            (Some(v), Some(ts)) => {
+                                format!("{} views · {}", fmt_compact(v), age_label(ts))
+                            }
+                            (Some(v), None) => format!("{} views", fmt_compact(v)),
+                            _ => current.duration_label(),
+                        };
+                        ui.label(
+                            RichText::new(sub_meta)
+                                .size(11.0)
+                                .color(Color32::from_rgb(170, 170, 170)),
+                        );
+                    });
+                    ui.add_space(16.0);
+                    if current.channel_id.is_some() {
+                        let (label, bg, fg) = if subscribed {
+                            (
+                                "Subscribed ✓",
+                                Color32::from_rgb(39, 39, 39),
+                                Color32::from_rgb(241, 241, 241),
+                            )
+                        } else {
+                            (
+                                "Subscribe",
+                                Color32::from_rgb(241, 241, 241),
+                                Color32::BLACK,
+                            )
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(label).color(fg).strong()).fill(bg),
+                            )
+                            .clicked()
+                        {
+                            toggle_subscribe = true;
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let pill = |ui: &mut egui::Ui, label: &str| -> bool {
+                            ui.add(
+                                egui::Button::new(RichText::new(label).size(12.0))
+                                    .fill(Color32::from_rgb(39, 39, 39))
+                                    .corner_radius(egui::CornerRadius::same(5)),
+                            )
+                            .clicked()
+                        };
+                        if pill(ui, "Share") {
+                            share = true;
+                        }
+                        if pill(ui, "+ List") {
+                            list = true;
+                        }
+                        if pill(ui, "⬇ Download") {
+                            download = true;
+                        }
+                    });
                 });
+                ui.add_space(12.0);
+                // Chapters/captions card (views + URL text removed by request).
+                if !current.chapters.is_empty() || !current.caption_languages.is_empty() {
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(39, 39, 39))
+                        .corner_radius(egui::CornerRadius::same(5))
+                        .inner_margin(egui::Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.set_width(left_w - 24.0);
+                            if !current.chapters.is_empty() {
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("Chapters").strong().size(12.5));
+                                for ch in &current.chapters {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}  {}",
+                                            crate::player::format_time(ch.start),
+                                            ch.title
+                                        ))
+                                        .size(12.0)
+                                        .color(Color32::from_rgb(220, 220, 220)),
+                                    );
+                                }
+                            }
+                            if !current.caption_languages.is_empty() {
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Captions:")
+                                            .size(12.0)
+                                            .color(Color32::from_rgb(220, 220, 220)),
+                                    );
+                                    for lang in &current.caption_languages {
+                                        let selected = self.settings.caption_lang == *lang;
+                                        let btn = egui::Button::new(
+                                            RichText::new(lang.as_str()).size(11.0),
+                                        )
+                                        .fill(if selected {
+                                            Color32::from_rgb(241, 241, 241)
+                                        } else {
+                                            Color32::from_rgb(56, 56, 56)
+                                        })
+                                        .corner_radius(egui::CornerRadius::same(5));
+                                        if ui.add(btn).clicked() {
+                                            caption_pick = Some(lang.clone());
+                                        }
+                                    }
+                                    if !self.settings.caption_lang.is_empty()
+                                        && ui.small_button("Auto").clicked()
+                                    {
+                                        caption_pick = Some(String::new());
+                                    }
+                                });
+                                ui.label(
+                                    RichText::new("Applies on next Play (mpv --sub-lang).")
+                                        .size(10.0)
+                                        .color(Color32::from_rgb(160, 160, 160)),
+                                );
+                            }
+                        });
+                }
+                ui.add_space(14.0);
+                ui.separator();
+                ui.add_space(6.0);
+                // Comments (loaded on demand via yt-dlp extraction).
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Comments").size(14.0).strong());
+                    if self.comments_loading {
+                        ui.spinner();
+                        ui.label("Loading comments…");
+                    } else if self.comments_for.as_deref() == Some(current.id.as_str())
+                        && !self.comments.is_empty()
+                    {
+                        ui.label(
+                            RichText::new(format!("({})", self.comments.len()))
+                                .size(11.0)
+                                .color(Color32::from_gray(160)),
+                        );
+                        if ui.small_button("↻ Reload").clicked() {
+                            load_comments_clicked = true;
+                        }
+                    } else if ui.small_button("Load comments").clicked() {
+                        load_comments_clicked = true;
+                    }
+                });
+                if self.comments_for.as_deref() == Some(current.id.as_str())
+                    && !self.comments.is_empty()
+                {
+                    // Height follows the player area size (thumb_h is the
+                    // 16:9 player height at the current window width):
+                    // comments grow/shrink with the mpv surface.
+                    egui::ScrollArea::vertical()
+                        .id_salt("watch-comments")
+                        .max_height((thumb_h * 0.75).clamp(180.0, 520.0))
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            for comment in &self.comments {
+                                ui.horizontal(|ui| {
+                                    draw_avatar(ui, &comment.author, 28.0);
+                                    ui.vertical(|ui| {
+                                        ui.set_width(ui.available_width());
+                                        let mut head = comment.author.clone();
+                                        if let Some(likes) = comment.likes {
+                                            head.push_str(&format!(
+                                                " · {} likes",
+                                                fmt_compact(likes)
+                                            ));
+                                        }
+                                        if let Some(ts) = comment.time {
+                                            head.push_str(&format!(" · {}", age_label(ts)));
+                                        }
+                                        ui.label(RichText::new(head).size(11.0).strong());
+                                        ui.label(RichText::new(comment.text.as_str()).size(12.0));
+                                    });
+                                });
+                                ui.add_space(8.0);
+                            }
+                        });
+                }
+            });
+        };
+        let mut draw_right = |ui: &mut egui::Ui| {
+            ui.vertical(|ui| {
+                // Up-next rail.
+                ui.label(RichText::new("Up next").size(14.0).strong());
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for video in &queue {
+                            ui.horizontal(|ui| {
+                                let clicked = draw_thumbnail(
+                                    ui,
+                                    video,
+                                    self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
+                                    140.0,
+                                );
+                                if clicked {
+                                    open_id = Some(video.id.clone());
+                                }
+                                ui.add_space(8.0);
+                                ui.vertical(|ui| {
+                                    ui.set_width(ui.available_width());
+                                    let resp = ui.add(
+                                        egui::Label::new(
+                                            RichText::new(video.title.as_str()).size(13.0).strong(),
+                                        )
+                                        .sense(egui::Sense::click()),
+                                    );
+                                    if resp.clicked() {
+                                        open_id = Some(video.id.clone());
+                                    }
+                                    let channel = if video.uploader.is_empty() {
+                                        "Unknown"
+                                    } else {
+                                        video.uploader.as_str()
+                                    };
+                                    ui.label(
+                                        RichText::new(channel)
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(170, 170, 170)),
+                                    );
+                                    let meta = match (video.view_count, video.timestamp) {
+                                        (Some(v), Some(ts)) => {
+                                            format!("{} · {}", fmt_compact(v), age_label(ts))
+                                        }
+                                        _ => video.duration_label(),
+                                    };
+                                    ui.label(
+                                        RichText::new(meta)
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(170, 170, 170)),
+                                    );
+                                });
+                            });
+                            ui.add_space(10.0);
+                        }
+                        if queue.is_empty() {
+                            ui.label(
+                                RichText::new(
+                                    "Nothing queued — play a video from Home or Subscriptions.",
+                                )
+                                .size(12.0)
+                                .color(Color32::from_gray(160)),
+                            );
+                        }
+                    });
+            });
         };
         if stacked {
             ui.vertical(|ui| {
