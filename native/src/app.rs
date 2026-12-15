@@ -810,6 +810,11 @@ impl RustubeApp {
             } = session;
             handle.quit();
             handle.join_threads(std::time::Duration::from_secs(2));
+            // mpv can wedge in X teardown if its window dies mid-quit;
+            // escalate to SIGKILL so shutdown never orpans it.
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+            }
             self.workers.spawn(move || {
                 let _ = child.wait();
             });
@@ -1444,6 +1449,9 @@ impl RustubeApp {
                         handle, mut child, ..
                     } = session;
                     handle.join_threads(std::time::Duration::from_secs(2));
+                    if matches!(child.try_wait(), Ok(None)) {
+                        let _ = child.kill();
+                    }
                     self.workers.spawn(move || {
                         let _ = child.wait();
                     });
