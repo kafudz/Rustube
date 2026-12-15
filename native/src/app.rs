@@ -1755,170 +1755,159 @@ impl RustubeApp {
         let bar_w = ui.available_width();
         let compact = bar_w < 760.0;
         let very_compact = bar_w < 520.0;
-        ui.vertical(|ui| {
-            // Row 1: transport + title + time.
-            ui.horizontal(|ui| {
-                if ui
+        ui.horizontal(|ui| {
+            if ui
+                .add_sized(
+                    [34.0, 28.0],
+                    egui::Button::new(if session.paused { "▶" } else { "⏸" }),
+                )
+                .clicked()
+            {
+                session.handle.set_pause(!session.paused);
+            }
+            if ui.add_sized([34.0, 28.0], egui::Button::new("⏹")).clicked() {
+                stop_clicked = true;
+            }
+            if embed_present
+                && ui
                     .add_sized(
                         [34.0, 28.0],
-                        egui::Button::new(if session.paused { "▶" } else { "⏸" }),
+                        egui::Button::new(RichText::new("▣").size(13.0)).fill(if pip_active {
+                            Color32::from_rgb(172, 44, 54)
+                        } else {
+                            Color32::TRANSPARENT
+                        }),
                     )
                     .clicked()
-                {
-                    session.handle.set_pause(!session.paused);
-                }
-                if ui.add_sized([34.0, 28.0], egui::Button::new("⏹")).clicked() {
-                    stop_clicked = true;
-                }
-                if embed_present
-                    && ui
-                        .add_sized(
-                            [34.0, 28.0],
-                            egui::Button::new(RichText::new("▣").size(13.0)).fill(if pip_active {
-                                Color32::from_rgb(172, 44, 54)
-                            } else {
-                                Color32::TRANSPARENT
-                            }),
-                        )
-                        .clicked()
-                {
-                    pip_toggle = true;
-                }
+            {
+                pip_toggle = true;
+            }
+            // (single toolbar row: transport + skip/speed/loop/fullscreen/screenshot/perf/quality, then title/time at the end)
+            if ui
+                .add_sized([34.0, 24.0], egui::Button::new("‹10").small())
+                .clicked()
+            {
+                session.handle.seek_relative(-10.0);
+            }
+            if ui
+                .add_sized([34.0, 24.0], egui::Button::new("10›").small())
+                .clicked()
+            {
+                session.handle.seek_relative(10.0);
+            }
+            if ui
+                .add_sized(
+                    [34.0, 24.0],
+                    egui::Button::new(format!("{}x", session.speed)).small(),
+                )
+                .clicked()
+            {
+                const PRESETS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+                let next = PRESETS
+                    .iter()
+                    .find(|p| **p > session.speed + 0.01)
+                    .copied()
+                    .unwrap_or(PRESETS[0]);
+                session.speed = next;
+                session.handle.set_speed(next);
+            }
+            let loop_btn = egui::Button::new(RichText::new("↻").size(13.0))
+                .fill(if session.loop_on {
+                    Color32::from_rgb(172, 44, 54)
+                } else {
+                    Color32::from_rgb(39, 39, 39)
+                })
+                .small();
+            if ui.add_sized([34.0, 24.0], loop_btn).clicked() {
+                session.loop_on = !session.loop_on;
+                session.handle.set_loop(session.loop_on);
+            }
+            if ui
+                .add_sized([34.0, 24.0], egui::Button::new("⛶").small())
+                .clicked()
+            {
+                let next = !session.fullscreen;
+                session.fullscreen = next;
+                session.handle.set_fullscreen(next);
+            }
+            if ui
+                .add_sized([34.0, 24.0], egui::Button::new("📷").small())
+                .clicked()
+            {
+                session.handle.screenshot();
+                screenshot_clicked = true;
+            }
+            if session.video_h > 0 && !compact {
+                ui.label(
+                    RichText::new(format!("{}x{}", session.video_w, session.video_h))
+                        .size(11.0)
+                        .color(Color32::from_gray(150)),
+                );
+            }
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(34.0, 24.0),
+                Layout::centered_and_justified(egui::Direction::TopDown),
+                |ui| {
+                    ui.menu_button(RichText::new("⚡").size(13.0), |ui| {
+                        for (value, label) in [
+                            ("balanced", "Balanced"),
+                            ("lowcpu", "Low CPU (fast decode, bilinear)"),
+                            ("quality", "Quality (high-quality scaling)"),
+                        ] {
+                            if ui.button(label).clicked() {
+                                perf_pick = Some(value.to_owned());
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                },
+            );
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(34.0, 24.0),
+                Layout::centered_and_justified(egui::Direction::TopDown),
+                |ui| {
+                    ui.menu_button(RichText::new("HD").size(11.0).strong(), |ui| {
+                        let items: [(&str, &str); 9] = [
+                            ("auto", "Auto (settings cap)"),
+                            ("2160", "2160p 4K"),
+                            ("1440", "1440p"),
+                            ("1080", "1080p"),
+                            ("720", "720p"),
+                            ("480", "480p"),
+                            ("360", "360p"),
+                            ("240", "240p"),
+                            ("audio", "Audio only"),
+                        ];
+                        for (value, label) in items {
+                            if ui.button(label).clicked() {
+                                quality_pick = Some(value.to_owned());
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                },
+            );
+            if session.duration > 0.0 {
                 if !very_compact {
-                    ui.label(RichText::new(session.title.as_str()).strong().size(12.0));
-                }
-                ui.add_space(8.0);
-                if session.duration > 0.0 {
-                    // No seek slider: mpv's own surface handles seeking
-                    // (drag/click on the embedded video); we only show time.
-                    if !very_compact {
-                        ui.label(
-                            RichText::new(format!(
-                                "{} / {}",
-                                crate::player::format_time(session.position),
-                                crate::player::format_time(session.duration)
-                            ))
-                            .size(11.0)
-                            .color(Color32::from_gray(170)),
-                        );
-                    }
-                } else if session.ended {
                     ui.label(
-                        RichText::new("Ended")
-                            .size(11.0)
-                            .color(Color32::from_gray(170)),
+                        RichText::new(format!(
+                            "{} / {}",
+                            crate::player::format_time(session.position),
+                            crate::player::format_time(session.duration)
+                        ))
+                        .size(11.0)
+                        .color(Color32::from_gray(170)),
                     );
                 }
-                // No volume slider either: mpv's own surface/mouse-wheel
-                // and keyboard controls handle volume.
-            });
-            // Row 2: skip, speed, loop, fullscreen, screenshot, quality.
-            ui.horizontal(|ui| {
-                if ui
-                    .add_sized([34.0, 24.0], egui::Button::new("‹10").small())
-                    .clicked()
-                {
-                    session.handle.seek_relative(-10.0);
-                }
-                if ui
-                    .add_sized([34.0, 24.0], egui::Button::new("10›").small())
-                    .clicked()
-                {
-                    session.handle.seek_relative(10.0);
-                }
-                if ui
-                    .add_sized(
-                        [34.0, 24.0],
-                        egui::Button::new(format!("{}x", session.speed)).small(),
-                    )
-                    .clicked()
-                {
-                    const PRESETS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-                    let next = PRESETS
-                        .iter()
-                        .find(|p| **p > session.speed + 0.01)
-                        .copied()
-                        .unwrap_or(PRESETS[0]);
-                    session.speed = next;
-                    session.handle.set_speed(next);
-                }
-                let loop_btn = egui::Button::new(RichText::new("↻").size(13.0))
-                    .fill(if session.loop_on {
-                        Color32::from_rgb(172, 44, 54)
-                    } else {
-                        Color32::from_rgb(39, 39, 39)
-                    })
-                    .small();
-                if ui.add_sized([34.0, 24.0], loop_btn).clicked() {
-                    session.loop_on = !session.loop_on;
-                    session.handle.set_loop(session.loop_on);
-                }
-                if ui
-                    .add_sized([34.0, 24.0], egui::Button::new("⛶").small())
-                    .clicked()
-                {
-                    let next = !session.fullscreen;
-                    session.fullscreen = next;
-                    session.handle.set_fullscreen(next);
-                }
-                if ui
-                    .add_sized([34.0, 24.0], egui::Button::new("📷").small())
-                    .clicked()
-                {
-                    session.handle.screenshot();
-                    screenshot_clicked = true;
-                }
-                if session.video_h > 0 && !compact {
-                    ui.label(
-                        RichText::new(format!("{}x{}", session.video_w, session.video_h))
-                            .size(11.0)
-                            .color(Color32::from_gray(150)),
-                    );
-                }
-                ui.allocate_ui_with_layout(
-                    egui::Vec2::new(34.0, 24.0),
-                    Layout::centered_and_justified(egui::Direction::TopDown),
-                    |ui| {
-                        ui.menu_button(RichText::new("⚡").size(13.0), |ui| {
-                            for (value, label) in [
-                                ("balanced", "Balanced"),
-                                ("lowcpu", "Low CPU (fast decode, bilinear)"),
-                                ("quality", "Quality (high-quality scaling)"),
-                            ] {
-                                if ui.button(label).clicked() {
-                                    perf_pick = Some(value.to_owned());
-                                    ui.close_menu();
-                                }
-                            }
-                        });
-                    },
+            } else if session.ended {
+                ui.label(
+                    RichText::new("Ended")
+                        .size(11.0)
+                        .color(Color32::from_gray(170)),
                 );
-                ui.allocate_ui_with_layout(
-                    egui::Vec2::new(34.0, 24.0),
-                    Layout::centered_and_justified(egui::Direction::TopDown),
-                    |ui| {
-                        ui.menu_button(RichText::new("HD").size(11.0).strong(), |ui| {
-                            let items: [(&str, &str); 9] = [
-                                ("auto", "Auto (settings cap)"),
-                                ("2160", "2160p 4K"),
-                                ("1440", "1440p"),
-                                ("1080", "1080p"),
-                                ("720", "720p"),
-                                ("480", "480p"),
-                                ("360", "360p"),
-                                ("240", "240p"),
-                                ("audio", "Audio only"),
-                            ];
-                            for (value, label) in items {
-                                if ui.button(label).clicked() {
-                                    quality_pick = Some(value.to_owned());
-                                    ui.close_menu();
-                                }
-                            }
-                        });
-                    },
-                );
-            });
+            }
+            // No title text in the toolbar (it squeezed the row at
+            // narrow widths); the title is directly below the video.
         });
         if pip_toggle {
             let new_pip = !self.pip;
@@ -2107,6 +2096,23 @@ impl RustubeApp {
                     self.sidebar_item(ui, collapsed, Tab::Library, "▤", "Library");
                     ui.separator();
                     self.sidebar_item(ui, collapsed, Tab::Settings, "⚙", "Settings");
+                    if self.player.is_some() {
+                        ui.add_space(4.0);
+                        let (rect, _) = ui.allocate_exact_size(
+                            egui::Vec2::new(ui.available_width(), 12.0),
+                            egui::Sense::hover(),
+                        );
+                        let cx = if collapsed {
+                            rect.center().x
+                        } else {
+                            rect.left() + 18.0
+                        };
+                        ui.painter().circle_filled(
+                            egui::pos2(cx, rect.center().y),
+                            4.5,
+                            Color32::from_rgb(80, 200, 120),
+                        );
+                    }
                     if !collapsed {
                         ui.add_space(10.0);
                         ui.label(
@@ -3818,35 +3824,28 @@ impl eframe::App for RustubeApp {
 
         self.draw_player_panel(ctx);
 
-        egui::TopBottomPanel::bottom("status")
-            .frame(
-                egui::Frame::default()
-                    .fill(Color32::from_rgb(18, 20, 23))
-                    .inner_margin(egui::Margin::symmetric(14, 5)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("●").color(if self.error_message.is_some() {
-                        Color32::from_rgb(235, 95, 95)
-                    } else {
-                        Color32::from_rgb(100, 190, 135)
-                    }));
-                    ui.label(
-                        RichText::new(self.status_message.clone())
-                            .size(11.0)
-                            .color(Color32::from_gray(155)),
-                    );
-                    if let Some(error) = &self.error_message {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        // Status bar only surfaces errors now (the green playing dot moved
+        // into the sidebar under Settings; routine status text is gone).
+        if self.error_message.is_some() {
+            egui::TopBottomPanel::bottom("status")
+                .frame(
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(18, 20, 23))
+                        .inner_margin(egui::Margin::symmetric(14, 5)),
+                )
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("●").color(Color32::from_rgb(235, 95, 95)));
+                        if let Some(error) = &self.error_message {
                             ui.label(
                                 RichText::new(error.clone())
                                     .size(11.0)
                                     .color(Color32::from_rgb(240, 120, 110)),
                             );
-                        });
-                    }
+                        }
+                    });
                 });
-            });
+        }
 
         egui::CentralPanel::default()
             .frame(egui::Frame::default().inner_margin(egui::Margin::symmetric(16, 12)))
