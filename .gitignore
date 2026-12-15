@@ -1,0 +1,20 @@
+# Rust build output (native/.gitignore covers native/target specifically)
+/target/
+**/target/
+
+# makepkg artifacts (in case of an in-tree build)
+*.pkg.tar.*
+pkg/
+src/cargo-target/
+src/cargo-home/
+cargo-target/
+cargo-home/
+
+# Logs
+*.log
+log.log
+
+# OS / editor noise
+.DS_Store
+*.swp
+*~
