@@ -450,6 +450,8 @@ pub struct RustubeApp {
     trending_error: Option<String>,
     trending_receiver: Option<Receiver<Result<Vec<Video>, String>>>,
     history_confirm_clear: bool,
+    quality_open: bool,
+    perf_open: bool,
 }
 
 impl RustubeApp {
@@ -598,6 +600,8 @@ impl RustubeApp {
             trending_error: None,
             trending_receiver: None,
             history_confirm_clear: false,
+            quality_open: false,
+            perf_open: false,
         }
     }
 
@@ -1775,6 +1779,8 @@ impl RustubeApp {
         let pip_active = self.pip;
         let mut stop_clicked = false;
         let mut pip_toggle = false;
+        let mut perf_toggle = false;
+        let mut quality_toggle = false;
         let mut screenshot_clicked = false;
         let mut quality_pick: Option<String> = None;
         let mut perf_pick: Option<String> = None;
@@ -1873,49 +1879,34 @@ impl RustubeApp {
                         .color(Color32::from_gray(150)),
                 );
             }
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(34.0, 24.0),
-                Layout::centered_and_justified(egui::Direction::TopDown),
-                |ui| {
-                    ui.menu_button(RichText::new("⚡").size(13.0), |ui| {
-                        for (value, label) in [
-                            ("balanced", "Balanced"),
-                            ("lowcpu", "Low CPU (fast decode, bilinear)"),
-                            ("quality", "Quality (high-quality scaling)"),
-                        ] {
-                            if ui.button(label).clicked() {
-                                perf_pick = Some(value.to_owned());
-                                ui.close_menu();
-                            }
-                        }
-                    });
-                },
-            );
-            ui.allocate_ui_with_layout(
-                egui::Vec2::new(34.0, 24.0),
-                Layout::centered_and_justified(egui::Direction::TopDown),
-                |ui| {
-                    ui.menu_button(RichText::new("HD").size(11.0).strong(), |ui| {
-                        let items: [(&str, &str); 9] = [
-                            ("auto", "Auto (settings cap)"),
-                            ("2160", "2160p 4K"),
-                            ("1440", "1440p"),
-                            ("1080", "1080p"),
-                            ("720", "720p"),
-                            ("480", "480p"),
-                            ("360", "360p"),
-                            ("240", "240p"),
-                            ("audio", "Audio only"),
-                        ];
-                        for (value, label) in items {
-                            if ui.button(label).clicked() {
-                                quality_pick = Some(value.to_owned());
-                                ui.close_menu();
-                            }
-                        }
-                    });
-                },
-            );
+            if ui
+                .add_sized(
+                    [34.0, 24.0],
+                    egui::Button::new(RichText::new("⚡").size(13.0)).fill(if self.perf_open {
+                        Color32::from_rgb(172, 44, 54)
+                    } else {
+                        Color32::TRANSPARENT
+                    }),
+                )
+                .clicked()
+            {
+                perf_toggle = true;
+            }
+            if ui
+                .add_sized(
+                    [34.0, 24.0],
+                    egui::Button::new(RichText::new("HD").size(11.0).strong()).fill(
+                        if self.quality_open {
+                            Color32::from_rgb(172, 44, 54)
+                        } else {
+                            Color32::TRANSPARENT
+                        },
+                    ),
+                )
+                .clicked()
+            {
+                quality_toggle = true;
+            }
             if session.duration > 0.0 {
                 if !very_compact {
                     ui.label(
@@ -1938,6 +1929,52 @@ impl RustubeApp {
             // No title text in the toolbar (it squeezed the row at
             // narrow widths); the title is directly below the video.
         });
+        // Inline expanding selector rows (popups would be hidden under the
+        // embedded mpv X window, which composites above egui popups).
+        if self.perf_open {
+            ui.horizontal(|ui| {
+                for (value, label) in [
+                    ("balanced", "Balanced"),
+                    ("lowcpu", "Low CPU"),
+                    ("quality", "Quality"),
+                ] {
+                    if ui.small_button(label).clicked() {
+                        perf_pick = Some(value.to_owned());
+                    }
+                }
+            });
+        }
+        if self.quality_open {
+            ui.horizontal_wrapped(|ui| {
+                for (value, label) in [
+                    ("auto", "Auto"),
+                    ("2160", "2160p"),
+                    ("1440", "1440p"),
+                    ("1080", "1080p"),
+                    ("720", "720p"),
+                    ("480", "480p"),
+                    ("360", "360p"),
+                    ("240", "240p"),
+                    ("audio", "Audio"),
+                ] {
+                    if ui.small_button(label).clicked() {
+                        quality_pick = Some(value.to_owned());
+                    }
+                }
+            });
+        }
+        if perf_toggle {
+            self.perf_open = !self.perf_open;
+            if self.perf_open {
+                self.quality_open = false;
+            }
+        }
+        if quality_toggle {
+            self.quality_open = !self.quality_open;
+            if self.quality_open {
+                self.perf_open = false;
+            }
+        }
         if pip_toggle {
             let new_pip = !self.pip;
             if let Some(embed) = &mut self.embed {
@@ -1949,11 +1986,13 @@ impl RustubeApp {
             self.status_message = "Screenshot requested (saved to Pictures)".to_owned();
         }
         if let Some(quality) = quality_pick {
+            self.quality_open = false;
             if quality != self.settings.quality_override {
                 self.apply_quality(quality);
             }
         }
         if let Some(preset) = perf_pick {
+            self.perf_open = false;
             if preset != self.settings.performance {
                 self.apply_perf(preset);
             }
