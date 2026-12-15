@@ -1935,6 +1935,15 @@ impl RustubeApp {
         }
     }
 
+    /// Shared player-toolbar frame: the in-page top bar and the bottom
+    /// PiP-browsing bar are the same simple flat bar.
+    fn player_bar_frame() -> egui::Frame {
+        egui::Frame::default()
+            .fill(Color32::from_rgb(24, 25, 30))
+            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
+            .inner_margin(egui::Margin::symmetric(12, 4))
+    }
+
     fn draw_player_panel(&mut self, ctx: &egui::Context) {
         // On the Watch page the toolbar lives in-page (below the Back
         // arrow, above the video); the bottom bar only shows while
@@ -1943,12 +1952,7 @@ impl RustubeApp {
             return;
         }
         egui::TopBottomPanel::bottom("player")
-            .frame(
-                egui::Frame::default()
-                    .fill(Color32::from_rgb(24, 25, 30))
-                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
-                    .inner_margin(egui::Margin::symmetric(12, 4)),
-            )
+            .frame(Self::player_bar_frame())
             .show(ctx, |ui| self.draw_player_controls(ui));
     }
 
@@ -2824,12 +2828,7 @@ impl RustubeApp {
         // Player toolbar at the top of the video, below the Back arrow
         // (the bottom panel bar shows only while browsing other tabs).
         if self.player.is_some() {
-            egui::Frame::default()
-                .fill(Color32::from_rgb(24, 25, 30))
-                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(42, 44, 52)))
-                .corner_radius(egui::CornerRadius::same(5))
-                .inner_margin(egui::Margin::symmetric(10, 4))
-                .show(ui, |ui| self.draw_player_controls(ui));
+            Self::player_bar_frame().show(ui, |ui| self.draw_player_controls(ui));
             ui.add_space(10.0);
         }
         let avail = ui.available_width();
