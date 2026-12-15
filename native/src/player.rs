@@ -4,7 +4,7 @@
 //! works on X11 and is brittle under Wayland), but playback is *combined*
 //! with this application: one persistent mpv process is spawned with
 //! `--input-ipc-server`, reused for every subsequent play (`loadfile`), and
-//! driven from an in-app control bar (play/pause, seek, volume, position).
+//! driven from an in-app control bar (play/pause, seek, position).
 //! Position events feed watch-history progress recording — something the
 //! old fire-and-forget external launch could not do.
 //!
@@ -104,10 +104,6 @@ impl PlayerHandle {
 
     pub fn screenshot(&self) {
         self.send(json!({"command": ["screenshot"]}).to_string());
-    }
-
-    pub fn set_volume(&self, volume: i64) {
-        self.send(set_property("volume", json!(volume.clamp(0, 100))));
     }
 
     pub fn quit(&self) {

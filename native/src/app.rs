@@ -113,7 +113,6 @@ struct PlayerSession {
     duration: f64,
     paused: bool,
     ended: bool,
-    volume: i64,
     speed: f64,
     loop_on: bool,
     fullscreen: bool,
@@ -1029,7 +1028,6 @@ impl RustubeApp {
                             duration: 0.0,
                             paused: false,
                             ended: false,
-                            volume: 80,
                             speed: 1.0,
                             loop_on: false,
                             fullscreen: false,
@@ -1717,12 +1715,12 @@ impl RustubeApp {
             )
             .show(ctx, |ui| {
                 // Compact breakpoints follow window width: drop title/time
-                // text and shrink volume/quality chrome when tight.
+                // text and shrink quality chrome when tight.
                 let bar_w = ui.available_width();
                 let compact = bar_w < 760.0;
                 let very_compact = bar_w < 520.0;
                 ui.vertical(|ui| {
-                    // Row 1: transport + title + seek + volume.
+                    // Row 1: transport + title + time.
                     ui.horizontal(|ui| {
                         if ui.button(if session.paused { "▶" } else { "⏸" }).clicked() {
                             session.handle.set_pause(!session.paused);
@@ -1742,13 +1740,8 @@ impl RustubeApp {
                         }
                         ui.add_space(8.0);
                         if session.duration > 0.0 {
-                            let mut pos = session.position;
-                            let slider = egui::Slider::new(&mut pos, 0.0..=session.duration)
-                                .show_value(false)
-                                .text("");
-                            if ui.add(slider).changed() {
-                                session.handle.seek_absolute(pos);
-                            }
+                            // No seek slider: mpv's own surface handles seeking
+                            // (drag/click on the embedded video); we only show time.
                             if !very_compact {
                                 ui.label(
                                     RichText::new(format!(
@@ -1767,24 +1760,8 @@ impl RustubeApp {
                                     .color(Color32::from_gray(170)),
                             );
                         }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let mut volume = session.volume;
-                            let vol_slider = egui::Slider::new(&mut volume, 0..=100)
-                                .show_value(false)
-                                .text("");
-                            if ui
-                                .add_sized([if compact { 44.0 } else { 70.0 }, 18.0], vol_slider)
-                                .changed()
-                            {
-                                session.volume = volume;
-                                session.handle.set_volume(volume);
-                            }
-                            ui.label(
-                                RichText::new("Vol")
-                                    .size(11.0)
-                                    .color(Color32::from_gray(140)),
-                            );
-                        });
+                        // No volume slider either: mpv's own surface/mouse-wheel
+                        // and keyboard controls handle volume.
                     });
                     // Row 2: skip, speed, loop, fullscreen, screenshot, quality.
                     ui.horizontal(|ui| {
@@ -3029,9 +3006,12 @@ impl RustubeApp {
                     if self.comments_for.as_deref() == Some(current.id.as_str())
                         && !self.comments.is_empty()
                     {
+                        // Height follows the player area size (thumb_h is the
+                        // 16:9 player height at the current window width):
+                        // comments grow/shrink with the mpv surface.
                         egui::ScrollArea::vertical()
                             .id_salt("watch-comments")
-                            .max_height(320.0)
+                            .max_height((thumb_h * 0.75).clamp(180.0, 520.0))
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 for comment in &self.comments {
