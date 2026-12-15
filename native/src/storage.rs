@@ -303,10 +303,16 @@ impl LibraryState {
         let entry = self.feed_cache.entry(channel_id.to_owned()).or_default();
         let mut added = 0;
         for video in videos {
-            if !entry.iter().any(|v| v.video_id == video.video_id) {
-                entry.push(video);
-                added += 1;
+            if let Some(existing) = entry.iter_mut().find(|v| v.video_id == video.video_id) {
+                // Backfill a missing timestamp from the fresher copy so
+                // previously fetched undated entries sort correctly.
+                if existing.published.is_none() {
+                    existing.published = video.published;
+                }
+                continue;
             }
+            entry.push(video);
+            added += 1;
         }
         // Newest first; undated entries keep their relative order at the end.
         entry.sort_by_key(|v| std::cmp::Reverse(v.published.unwrap_or(0)));
@@ -409,6 +415,12 @@ mod library_tests {
             .collect();
         assert_eq!(ids, ["b", "c", "a"]);
         assert_eq!(lib.schema_version, 2);
+        // Undated entries get their timestamp backfilled on re-fetch.
+        let mut undated = v("d", 0);
+        undated.published = None;
+        assert_eq!(lib.merge_feed("UC1", vec![undated]), 1);
+        assert_eq!(lib.merge_feed("UC1", vec![v("d", 400)]), 0);
+        assert_eq!(lib.feed_cache["UC1"][0].video_id, "d");
     }
 
     #[test]

@@ -1176,17 +1176,37 @@ impl RustubeApp {
             .invidious_enabled
             .then(|| self.settings.invidious_instance.clone());
         self.workers.spawn(move || {
-            for channel_id in channel_ids {
-                if cancel.load(Ordering::Relaxed) {
-                    break;
+            // Bounded parallelism (4 workers pulling from a shared index):
+            // 58 sequential yt-dlp calls take ~2 minutes; 4-way concurrent
+            // takes ~30s without hammering YouTube like unbounded fan-out.
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    let sender = &sender;
+                    let next = &next;
+                    let cancel = &cancel;
+                    let ytdlp = &ytdlp;
+                    let invidious = &invidious;
+                    let channel_ids = &channel_ids;
+                    scope.spawn(move || loop {
+                        if cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(channel_id) = channel_ids.get(index) else {
+                            break;
+                        };
+                        let result = match invidious {
+                            Some(instance) => {
+                                crate::invidious::channel_videos(instance, channel_id, 5)
+                            }
+                            None => ytdlp.channel_videos(channel_id, 5),
+                        }
+                        .map_err(|e| e.to_string());
+                        let _ = sender.send((generation, channel_id.clone(), result));
+                    });
                 }
-                let result = match &invidious {
-                    Some(instance) => crate::invidious::channel_videos(instance, &channel_id, 5),
-                    None => ytdlp.channel_videos(&channel_id, 5),
-                }
-                .map_err(|e| e.to_string());
-                let _ = sender.send((generation, channel_id, result));
-            }
+            });
         });
         self.feed_receiver = Some(receiver);
         self.error_message = None;
@@ -1503,10 +1523,35 @@ impl RustubeApp {
                 self.feed_done += 1;
                 match result {
                     Ok(videos) => {
-                        added_total += self.library.merge_feed(
-                            &channel_id,
-                            videos.iter().map(crate::model::FeedVideo::from).collect(),
-                        );
+                        // Flat yt-dlp channel entries have no timestamp:
+                        // stamp them with fetch time (they are the channel's
+                        // newest videos, returned newest-first) so they sort
+                        // to the top of the feed instead of the bottom.
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as i64)
+                            .unwrap_or(0);
+                        let mut feed_videos: Vec<crate::model::FeedVideo> =
+                            videos.iter().map(crate::model::FeedVideo::from).collect();
+                        for video in &mut feed_videos {
+                            if video.published.is_none() {
+                                video.published = Some(now_ms);
+                            }
+                            if video.author.is_empty() {
+                                if let Some(channel) = self
+                                    .library
+                                    .subscriptions
+                                    .iter()
+                                    .find(|c| c.id == channel_id)
+                                {
+                                    video.author = channel.name.clone();
+                                }
+                            }
+                            if video.author_id.is_empty() {
+                                video.author_id = channel_id.clone();
+                            }
+                        }
+                        added_total += self.library.merge_feed(&channel_id, feed_videos);
                     }
                     Err(error) => {
                         self.feed_failed += 1;
