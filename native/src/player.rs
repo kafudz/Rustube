@@ -102,6 +102,11 @@ impl PlayerHandle {
         self.send(set_property("fullscreen", json!(on)));
     }
 
+    /// Capture the current video frame (no OSD/subtitles) to `path`.
+    pub fn screenshot_to_file(&self, path: &str) {
+        self.send(json!({"command": ["screenshot-to-file", path, "video"]}).to_string());
+    }
+
     pub fn quit(&self) {
         self.send(json!({"command": ["quit"]}).to_string());
     }
@@ -260,6 +265,14 @@ struct EmbedShared {
     /// UI thread allows Q polling (false while a text field has focus,
     /// so typing "q" in search doesn't close PiP).
     q_poll_enabled: std::sync::atomic::AtomicBool,
+    /// egui context (optional): woken via request_repaint on parent
+    /// resizes so an exact frame sync follows the thread's approximate
+    /// one immediately, even if the WM stalls frames during a drag.
+    ctx: std::sync::Mutex<Option<eframe::egui::Context>>,
+    /// Listener thread reconfigured the child behind sync's back; the
+    /// next sync must reconfigure even if the requested rect is unchanged
+    /// (otherwise the thread's approximate geometry persists forever).
+    dirty: std::sync::atomic::AtomicBool,
 }
 
 pub struct X11Embed {
@@ -330,6 +343,8 @@ impl X11Embed {
             exit_requested: std::sync::atomic::AtomicBool::new(false),
             pip_close_requested: std::sync::atomic::AtomicBool::new(false),
             q_poll_enabled: std::sync::atomic::AtomicBool::new(false),
+            ctx: std::sync::Mutex::new(None),
+            dirty: std::sync::atomic::AtomicBool::new(false),
         });
         // Resize-tracking thread: egui only repaints on its own frames,
         // and some WMs deliver a stream of parent ConfigureNotify events
@@ -514,6 +529,7 @@ impl X11Embed {
                                                 .height(nh);
                                             let _ = conn.configure_window(child, &aux);
                                             let _ = conn.flush();
+                                            shared.dirty.store(true, Relaxed);
                                             if let Ok(mut pg) = shared.pip_geom.lock() {
                                                 *pg = Some((nx, ny, nw, nh));
                                             }
@@ -538,6 +554,11 @@ impl X11Embed {
                                 continue;
                             }
                             last_size = Some(size);
+                            if let Ok(g) = shared.ctx.lock() {
+                                if let Some(ctx) = &*g {
+                                    ctx.request_repaint();
+                                }
+                            }
                             if shared.pip.load(Relaxed) || !shared.mapped.load(Relaxed) {
                                 continue;
                             }
@@ -576,6 +597,7 @@ impl X11Embed {
                             let aux = ConfigureWindowAux::new().x(x).y(y).width(cw).height(ch);
                             let _ = conn.configure_window(child, &aux);
                             let _ = conn.flush();
+                            shared.dirty.store(true, Relaxed);
                         }
                         Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
                         Err(_) => break,
@@ -635,6 +657,13 @@ impl X11Embed {
         self.shared
             .exit_requested
             .swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Register the egui context so parent resizes can wake repaints.
+    pub fn set_context(&self, ctx: eframe::egui::Context) {
+        if let Ok(mut g) = self.shared.ctx.lock() {
+            *g = Some(ctx);
+        }
     }
 
     /// Give keyboard focus to the app (parent) window. Used when entering
@@ -734,7 +763,13 @@ impl X11Embed {
                 // Force a configure on the unmapped->mapped transition even
                 // if the rect is unchanged: mpv may not redraw into a
                 // remapped window without a fresh ConfigureNotify.
-                if !self.mapped || self.last_rect != Some((x, y, w, h)) {
+                if !self.mapped
+                    || self.last_rect != Some((x, y, w, h))
+                    || self
+                        .shared
+                        .dirty
+                        .swap(false, std::sync::atomic::Ordering::Relaxed)
+                {
                     self.last_rect = Some((x, y, w, h));
                     // Clamp to the parent's bounds before configuring:
                     // a stale/scrolled rect must never spill the video
