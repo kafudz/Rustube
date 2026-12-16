@@ -20,7 +20,7 @@ use std::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Search,
-    Trending,
+    Music,
     Feed,
     Playlists,
     History,
@@ -464,11 +464,11 @@ pub struct RustubeApp {
     rename_text: String,
     delete_confirm: Option<String>,
     invidious_instance_edit: String,
-    trending_videos: Vec<Video>,
-    trending_loading: bool,
-    trending_tried: bool,
-    trending_error: Option<String>,
-    trending_receiver: Option<Receiver<Result<Vec<Video>, String>>>,
+    music_videos: Vec<Video>,
+    music_loading: bool,
+    music_tried: bool,
+    music_error: Option<String>,
+    music_receiver: Option<Receiver<Result<Vec<Video>, String>>>,
     history_confirm_clear: bool,
     quality_open: bool,
     perf_open: bool,
@@ -702,11 +702,11 @@ impl RustubeApp {
             rename_text: String::new(),
             delete_confirm: None,
             invidious_instance_edit,
-            trending_videos: Vec::new(),
-            trending_loading: false,
-            trending_tried: false,
-            trending_error: None,
-            trending_receiver: None,
+            music_videos: Vec::new(),
+            music_loading: false,
+            music_tried: false,
+            music_error: None,
+            music_receiver: None,
             history_confirm_clear: false,
             quality_open: false,
             perf_open: false,
@@ -1507,24 +1507,24 @@ impl RustubeApp {
             }
         }
 
-        if let Some(receiver) = &self.trending_receiver {
+        if let Some(receiver) = &self.music_receiver {
             match receiver.try_recv() {
                 Ok(Ok(videos)) => {
-                    self.trending_receiver = None;
-                    self.trending_loading = false;
-                    self.status_message = format!("Loaded {} trending videos", videos.len());
-                    self.trending_videos = videos;
+                    self.music_receiver = None;
+                    self.music_loading = false;
+                    self.status_message = format!("Loaded {} music videos", videos.len());
+                    self.music_videos = videos;
                 }
                 Ok(Err(error)) => {
-                    self.trending_receiver = None;
-                    self.trending_loading = false;
-                    self.trending_error = Some(error.clone());
+                    self.music_receiver = None;
+                    self.music_loading = false;
+                    self.music_error = Some(error.clone());
                     self.error_message = Some(error);
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
-                    self.trending_receiver = None;
-                    self.trending_loading = false;
+                    self.music_receiver = None;
+                    self.music_loading = false;
                 }
             }
         }
@@ -2541,7 +2541,7 @@ impl RustubeApp {
             .show(ctx, |ui| {
                 ui.vertical(|ui| {
                     self.sidebar_item(ui, collapsed, Tab::Search, "⌂", "Home");
-                    self.sidebar_item(ui, collapsed, Tab::Trending, "▲", "Trending");
+                    self.sidebar_item(ui, collapsed, Tab::Music, "♫", "Music");
                     self.sidebar_item(ui, collapsed, Tab::Feed, "▦", "Subscriptions");
                     self.sidebar_item(ui, collapsed, Tab::Playlists, "≣", "Playlists");
                     self.sidebar_item(ui, collapsed, Tab::History, "◷", "History");
@@ -2785,8 +2785,8 @@ impl RustubeApp {
         });
     }
 
-    fn start_trending(&mut self) {
-        if self.trending_loading {
+    fn start_music(&mut self) {
+        if self.music_loading {
             return;
         }
         let (sender, receiver) = mpsc::channel();
@@ -2795,51 +2795,51 @@ impl RustubeApp {
             .settings
             .invidious_enabled
             .then(|| self.settings.invidious_instance.clone());
-        self.trending_error = None;
+        self.music_error = None;
         self.workers.spawn(move || {
             let result = match &invidious {
-                Some(instance) => crate::invidious::trending(instance, 24),
-                None => ytdlp.trending(24),
+                Some(instance) => crate::invidious::music(instance, 24),
+                None => ytdlp.music(24),
             }
             .map_err(|e| e.to_string());
             let _ = sender.send(result);
         });
-        self.trending_receiver = Some(receiver);
-        self.trending_loading = true;
-        self.trending_tried = true;
-        self.status_message = "Loading trending…".to_owned();
+        self.music_receiver = Some(receiver);
+        self.music_loading = true;
+        self.music_tried = true;
+        self.status_message = "Loading music…".to_owned();
     }
 
-    fn draw_trending(&mut self, ui: &mut egui::Ui) {
-        if !self.trending_tried && !self.trending_loading {
-            self.start_trending();
+    fn draw_music(&mut self, ui: &mut egui::Ui) {
+        if !self.music_tried && !self.music_loading {
+            self.start_music();
         }
         ui.label(
-            RichText::new("Trending — United States")
+            RichText::new("YouTube Music")
                 .size(16.0)
                 .strong()
                 .color(Color32::from_rgb(241, 241, 241)),
         );
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!self.trending_loading, egui::Button::new("↻ Refresh"))
+                .add_enabled(!self.music_loading, egui::Button::new("↻ Refresh"))
                 .clicked()
             {
-                self.start_trending();
+                self.start_music();
             }
-            if self.trending_loading {
+            if self.music_loading {
                 ui.spinner();
             }
         });
         ui.add_space(10.0);
-        if self.trending_videos.is_empty() && !self.trending_loading {
-            if let Some(error) = &self.trending_error {
+        if self.music_videos.is_empty() && !self.music_loading {
+            if let Some(error) = &self.music_error {
                 ui.label(
-                    RichText::new(format!("Could not load trending: {error}"))
+                    RichText::new(format!("Could not load music: {error}"))
                         .color(Color32::from_rgb(240, 120, 110)),
                 );
                 ui.label(
-                    RichText::new("US trending loads via a configured Invidious instance (Settings, region US). YouTube removed its own trending page, and public instances may be unreachable from some networks — retry, or configure a reachable instance.")
+                    RichText::new("Music loads from YouTube Music search (US) by default, or via a configured Invidious instance (Settings → type=music, region US). Retry if the network hiccups.")
                         .color(Color32::from_gray(160)),
                 );
             } else {
@@ -2850,7 +2850,7 @@ impl RustubeApp {
             }
             return;
         }
-        let snapshot = self.trending_videos.clone();
+        let snapshot = self.music_videos.clone();
         self.queue_thumbnails(ui.ctx(), &snapshot);
         if let Some(video) = self.draw_video_grid(ui, &snapshot) {
             self.open_watch(video, snapshot);
@@ -4418,7 +4418,7 @@ impl eframe::App for RustubeApp {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| match self.current_tab {
                         Tab::Search => self.draw_search(ui),
-                        Tab::Trending => self.draw_trending(ui),
+                        Tab::Music => self.draw_music(ui),
                         Tab::Feed => self.draw_feed(ui),
                         Tab::Playlists => self.draw_playlists(ui),
                         Tab::History => self.draw_history(ui),
@@ -4466,7 +4466,7 @@ impl eframe::App for RustubeApp {
 
         if !self.version_checked
             || self.busy
-            || self.trending_loading
+            || self.music_loading
             || self.player.is_some()
             || self.import_receiver.is_some()
             || self.screenshot_receiver.is_some()

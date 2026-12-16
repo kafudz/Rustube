@@ -327,7 +327,7 @@ impl YtDlp {
 
     #[allow(dead_code)]
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Video>> {
-        self.search_inner(query, limit, None)
+        self.search_inner(query, limit, None, None)
     }
 
     pub fn search_with_cancel(
@@ -336,7 +336,7 @@ impl YtDlp {
         limit: usize,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Vec<Video>> {
-        self.search_inner(query, limit, Some(cancel))
+        self.search_inner(query, limit, Some(cancel), None)
     }
 
     fn search_inner(
@@ -344,6 +344,7 @@ impl YtDlp {
         query: &str,
         limit: usize,
         cancel: Option<&std::sync::atomic::AtomicBool>,
+        geo_country: Option<&str>,
     ) -> Result<Vec<Video>> {
         let query = query.trim();
         if query.is_empty() {
@@ -370,6 +371,10 @@ impl YtDlp {
         .map(|s| s.to_string())
         .collect();
         args.push(limit.to_string());
+        if let Some(country) = geo_country {
+            args.push("--geo-bypass-country".to_owned());
+            args.push(country.to_owned());
+        }
         args.push(format!("ytsearch{limit}:{query}"));
 
         let output = self.run_capture_inner(&args, CAPTURE_TIMEOUT, cancel)?;
@@ -388,44 +393,42 @@ impl YtDlp {
         Ok(entries_to_videos(dump.entries))
     }
 
-    /// Trending videos from YouTube's trending feed (flat playlist),
-    /// US region via geo-bypass. (Upstream currently redirects this
-    /// feed home; the Invidious path is the reliable US source.)
-    pub fn trending(&self, limit: usize) -> Result<Vec<Video>> {
+    /// YouTube Music default feed: merged US music searches via yt-dlp
+    /// (YouTube removed its trending pages and yt-dlp has no working
+    /// music-home extractor), deduped by video id. Region US via
+    /// geo-bypass.
+    pub fn music(&self, limit: usize) -> Result<Vec<Video>> {
         let limit = limit.clamp(1, 50);
-        let mut args: Vec<String> = [
-            "--ignore-config",
-            "--dump-single-json",
-            "--flat-playlist",
-            "--skip-download",
-            "--no-warnings",
-            "--no-progress",
-            "--no-colors",
-            "--no-call-home",
-            "--ignore-errors",
-            "--playlist-end",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-        args.push(limit.to_string());
-        args.push("--geo-bypass-country".to_owned());
-        args.push("US".to_owned());
-        args.push("https://www.youtube.com/feed/trending".to_owned());
-        let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
-        if !output.status_success {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!(
-                "Trending fetch failed: {}",
-                last_line(&stderr).unwrap_or("unknown yt-dlp error")
-            );
+        let per = (limit / 3).max(1);
+        let mut merged: Vec<Video> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut last_err: Option<anyhow::Error> = None;
+        for query in [
+            "top music videos",
+            "billboard hot 100",
+            "trending songs USA",
+        ] {
+            match self.search_inner(query, per, None, Some("US")) {
+                Ok(vids) => {
+                    for v in vids {
+                        if seen.insert(v.id.clone()) {
+                            merged.push(v);
+                        }
+                    }
+                }
+                Err(e) => last_err = Some(e),
+            }
+            if merged.len() >= limit {
+                break;
+            }
         }
-        if output.stdout.iter().all(u8::is_ascii_whitespace) {
-            return Ok(Vec::new());
+        merged.truncate(limit);
+        if merged.is_empty() {
+            if let Some(e) = last_err {
+                return Err(e);
+            }
         }
-        let dump: SearchDump = serde_json::from_slice(&output.stdout)
-            .context("yt-dlp returned invalid JSON for trending")?;
-        Ok(entries_to_videos(dump.entries))
+        Ok(merged)
     }
 
     /// Latest videos from a channel page, via one flat yt-dlp invocation
