@@ -3320,11 +3320,15 @@ impl RustubeApp {
                     if let Some(embed) = &self.embed {
                         let logical_w = ui.ctx().screen_rect().width();
                         let collapsed_eff = self.sidebar_collapsed || logical_w < 720.0;
+                        let sidebar_w = if collapsed_eff { 56.0 } else { 168.0 };
                         embed.set_basis(crate::player::EmbedBasis {
-                            dx: rect.left() - if collapsed_eff { 56.0 } else { 168.0 },
+                            dx: rect.left() - sidebar_w,
                             top: rect.top(),
                             manual_collapsed: self.sidebar_collapsed,
                             ppp: ppi,
+                            avail,
+                            sidebar_w,
+                            logical_w,
                         });
                     }
                 }

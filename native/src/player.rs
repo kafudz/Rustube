@@ -249,6 +249,12 @@ pub struct EmbedBasis {
     pub manual_collapsed: bool,
     /// Logical-to-physical scale (pixels per point) at sync time.
     pub ppp: f32,
+    /// Actual content avail width (logical) at sync time.
+    pub avail: f32,
+    /// Sidebar width assumed at sync time (56 collapsed / 168 normal).
+    pub sidebar_w: f32,
+    /// Logical window width at sync time.
+    pub logical_w: f32,
 }
 
 /// State shared between the UI thread (authoritative per-frame sync) and
@@ -588,7 +594,13 @@ impl X11Embed {
                             let lw = size.0 as f32 / basis.ppp;
                             let collapsed = basis.manual_collapsed || lw < 720.0;
                             let sidebar_w = if collapsed { 56.0 } else { 168.0 };
-                            let avail = (lw - sidebar_w - 32.0).max(0.0);
+                            // Delta-exact from the measured sync-time avail:
+                            // only the window-width and sidebar-mode deltas
+                            // change it, so no assumed margin constants can
+                            // drift the rect during drags.
+                            let avail = (basis.avail + (lw - basis.logical_w)
+                                - (sidebar_w - basis.sidebar_w))
+                                .max(0.0);
                             let left_w = if avail < 900.0 { avail } else { avail * 0.67 };
                             let lx = sidebar_w + basis.dx;
                             let ly = basis.top;
