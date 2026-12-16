@@ -235,10 +235,19 @@ pub fn connect(
 /// maps+moves the child to the physical-pixel rect, `sync(None)` unmaps it.
 /// State shared between the UI thread (authoritative per-frame sync) and
 /// the resize-listener thread (immediate tracking of parent resizes).
+/// Physical-pixel window rect (x, y, w, h).
+type PhysRect = (i32, i32, u32, u32);
+
 struct EmbedShared {
-    /// Child rect as fractions of the parent's physical size
-    /// (x/W, y/H, w/W, h/H), from the last UI-thread sync.
-    frac: std::sync::Mutex<Option<(f32, f32, f32, f32)>>,
+    /// Last UI-synced physical child rect plus the parent physical
+    /// width at sync time. The listener thread scales by
+    /// (new_parent_w / pw) — width-driven, because the player layout
+    /// derives its height from its width (16:9): the child keeps its
+    /// ratio during drags instead of stretching with window height.
+    rect: std::sync::Mutex<Option<(PhysRect, u32)>>,
+    /// Floating PiP geometry on the root window (x, y, w, h in root
+    /// coordinates); updated by drags and size presets.
+    pip_geom: std::sync::Mutex<Option<(i32, i32, u32, u32)>>,
     pip: std::sync::atomic::AtomicBool,
     mapped: std::sync::atomic::AtomicBool,
     alive: std::sync::atomic::AtomicBool,
@@ -307,7 +316,8 @@ impl X11Embed {
         .check()?;
         conn.flush().context("could not flush X11 requests")?;
         let shared = std::sync::Arc::new(EmbedShared {
-            frac: std::sync::Mutex::new(None),
+            rect: std::sync::Mutex::new(None),
+            pip_geom: std::sync::Mutex::new(None),
             pip: std::sync::atomic::AtomicBool::new(false),
             mapped: std::sync::atomic::AtomicBool::new(false),
             alive: std::sync::atomic::AtomicBool::new(true),
@@ -329,15 +339,39 @@ impl X11Embed {
                 use x11rb::connection::Connection as _;
                 use x11rb::protocol::xproto::ConfigureWindowAux;
                 use x11rb::protocol::xproto::ConnectionExt as _;
-                let Ok((conn, _)) = x11rb::connect(None::<&str>) else {
+                let Ok((conn, screen_num)) = x11rb::connect(None::<&str>) else {
                     return;
+                };
+                let (screen_w, screen_h, root) = {
+                    let setup = conn.setup();
+                    let screen = &setup.roots[screen_num];
+                    (
+                        screen.width_in_pixels as i32,
+                        screen.height_in_pixels as i32,
+                        screen.root,
+                    )
                 };
                 let _ = conn.change_window_attributes(
                     parent,
                     &x11rb::protocol::xproto::ChangeWindowAttributesAux::new()
                         .event_mask(x11rb::protocol::xproto::EventMask::STRUCTURE_NOTIFY),
                 );
+                // Button events on the child itself drive PiP move/resize
+                // drags (per-connection mask; mpv keeps its own).
                 let _ = conn.flush();
+                // Active PiP drag: move (grab offset) or corner-resize
+                // (root start point + geometry at grab time).
+                enum PipGrab {
+                    Move {
+                        dx: i32,
+                        dy: i32,
+                    },
+                    Resize {
+                        start_root: (i16, i16),
+                        geom: (i32, i32, u32, u32),
+                    },
+                }
+                let mut grab: Option<PipGrab> = None;
                 // Keycode for Escape (keysym 0xff1b), for fullscreen exit
                 // polling: in embedded fullscreen the mpv child window
                 // holds keyboard focus, so egui never sees the keypress.
@@ -354,6 +388,7 @@ impl X11Embed {
                     }
                 });
                 let mut last_size: Option<(u16, u16)> = None;
+                let mut poll_button_down = false;
                 while shared.alive.load(Relaxed) {
                     if shared.in_fullscreen.load(Relaxed) {
                         if let Some(kc) = esc_keycode {
@@ -367,6 +402,104 @@ impl X11Embed {
                             }
                         }
                     }
+                    // PiP drag by pointer polling: core button events may
+                    // never reach the PiP window (mpv's VO input shape can
+                    // exclude it entirely — verified: XQueryPointer reports
+                    // root over the PiP area and xev sees no events there).
+                    // QueryPointer reports physical pointer position and
+                    // button state regardless of shapes, masks, focus, or
+                    // grabs, so drags work everywhere.
+                    if shared.pip.load(Relaxed) {
+                        if let Ok(cookie) = conn.query_pointer(root) {
+                            if let Ok(reply) = cookie.reply() {
+                                let down = reply
+                                    .mask
+                                    .contains(x11rb::protocol::xproto::KeyButMask::BUTTON1);
+                                let (rx, ry) = (reply.root_x as i32, reply.root_y as i32);
+                                if down && !poll_button_down {
+                                    let geom = match shared.pip_geom.lock() {
+                                        Ok(g) => *g,
+                                        Err(_) => None,
+                                    };
+                                    if let Some((gx, gy, gw, gh)) = geom {
+                                        if rx >= gx
+                                            && rx < gx + gw as i32
+                                            && ry >= gy
+                                            && ry < gy + gh as i32
+                                        {
+                                            grab = Some(
+                                                if rx > gx + gw as i32 - 18
+                                                    && ry > gy + gh as i32 - 18
+                                                {
+                                                    PipGrab::Resize {
+                                                        start_root: (rx as i16, ry as i16),
+                                                        geom: (gx, gy, gw, gh),
+                                                    }
+                                                } else {
+                                                    PipGrab::Move {
+                                                        dx: rx - gx,
+                                                        dy: ry - gy,
+                                                    }
+                                                },
+                                            );
+                                        }
+                                    }
+                                } else if down {
+                                    if let Some(g) = &grab {
+                                        let geom = match shared.pip_geom.lock() {
+                                            Ok(g2) => *g2,
+                                            Err(_) => None,
+                                        };
+                                        if let Some((_, _, gw, gh)) = geom {
+                                            let (nx, ny, nw, nh) = match g {
+                                                PipGrab::Move { dx, dy } => (
+                                                    (rx - dx)
+                                                        .clamp(0, (screen_w - gw as i32).max(0)),
+                                                    (ry - dy)
+                                                        .clamp(0, (screen_h - gh as i32).max(0)),
+                                                    gw,
+                                                    gh,
+                                                ),
+                                                PipGrab::Resize { start_root, geom } => {
+                                                    let (gx, gy, gw0, _) = *geom;
+                                                    let nw = (gw0 as i32
+                                                        + (rx - start_root.0 as i32))
+                                                        .clamp(160, screen_w)
+                                                        .max(160)
+                                                        as u32;
+                                                    let nh = (((nw as f32 * 9.0 / 16.0).round())
+                                                        as u32)
+                                                        .max(90);
+                                                    (
+                                                        gx.min((screen_w - nw as i32).max(0)),
+                                                        gy.min((screen_h - nh as i32).max(0)),
+                                                        nw,
+                                                        nh,
+                                                    )
+                                                }
+                                            };
+                                            let aux = ConfigureWindowAux::new()
+                                                .x(nx)
+                                                .y(ny)
+                                                .width(nw)
+                                                .height(nh);
+                                            let _ = conn.configure_window(child, &aux);
+                                            let _ = conn.flush();
+                                            if let Ok(mut pg) = shared.pip_geom.lock() {
+                                                *pg = Some((nx, ny, nw, nh));
+                                            }
+                                        }
+                                    }
+                                } else if poll_button_down {
+                                    grab = None;
+                                }
+                                poll_button_down = down;
+                            }
+                        }
+                    } else {
+                        grab = None;
+                        poll_button_down = false;
+                    }
                     match conn.poll_for_event() {
                         Ok(Some(x11rb::protocol::Event::ConfigureNotify(ev)))
                             if ev.window == parent =>
@@ -379,23 +512,29 @@ impl X11Embed {
                             if shared.pip.load(Relaxed) || !shared.mapped.load(Relaxed) {
                                 continue;
                             }
-                            let frac = match shared.frac.lock() {
+                            let stored = match shared.rect.lock() {
                                 Ok(g) => *g,
                                 Err(_) => None,
                             };
-                            let Some((fx, fy, fw, fh)) = frac else {
+                            let Some(((x0, y0, w0, h0), pw)) = stored else {
                                 continue;
                             };
-                            let (w, h) = (size.0 as f32, size.1 as f32);
-                            if w <= 0.0 || h <= 0.0 {
+                            if pw == 0 {
                                 continue;
                             }
-                            let x = ((fx * w).floor() as i32).clamp(0, size.0 as i32);
-                            let y = ((fy * h).floor() as i32).clamp(0, size.1 as i32);
-                            let cw =
-                                (((size.0 as i32 - x) as f32).min(fw * w).floor() as u32).max(1);
-                            let ch =
-                                (((size.1 as i32 - y) as f32).min(fh * h).floor() as u32).max(1);
+                            // Width-driven scale: height follows width
+                            // (16:9 player), y stays put — a vertical-only
+                            // drag must not stretch the video (leak over
+                            // the toolbar) or shrink it.
+                            let s = size.0 as f32 / pw as f32;
+                            let x = ((x0 as f32 * s).floor() as i32).clamp(0, size.0 as i32);
+                            let cw = ((w0 as f32 * s).floor() as u32)
+                                .min((size.0 as i32 - x).max(0) as u32)
+                                .max(1);
+                            let y = y0.clamp(0, size.1 as i32);
+                            let ch = ((h0 as f32 * s).floor() as u32)
+                                .min((size.1 as i32 - y).max(0) as u32)
+                                .max(1);
                             let aux = ConfigureWindowAux::new().x(x).y(y).width(cw).height(ch);
                             let _ = conn.configure_window(child, &aux);
                             let _ = conn.flush();
@@ -449,6 +588,48 @@ impl X11Embed {
     /// Give keyboard focus to the app (parent) window. Used when entering
     /// embedded fullscreen so egui keys (Esc) work when possible; the
     /// keymap poll covers the case where mpv keeps focus anyway.
+    /// Current floating PiP width in physical pixels (320 default).
+    pub fn pip_width(&self) -> u32 {
+        match self.shared.pip_geom.lock() {
+            Ok(g) => match *g {
+                Some((_, _, w, _)) => w,
+                None => 320,
+            },
+            Err(_) => 320,
+        }
+    }
+
+    /// Resize the floating PiP window, keeping its bottom-right corner
+    /// anchored and its 16:9 ratio. No-op unless PiP is active.
+    pub fn set_pip_size(&self, width: u32) {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        if !self.shared.pip.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let geom = match self.shared.pip_geom.lock() {
+            Ok(g) => *g,
+            Err(_) => None,
+        };
+        let Some((gx, gy, gw, gh)) = geom else {
+            return;
+        };
+        let nw = width.clamp(160, self.screen_w as u32).max(160);
+        let nh = (((nw as f32 * 9.0 / 16.0).round()) as u32).max(90);
+        let nx = (gx + gw as i32 - nw as i32).clamp(0, (self.screen_w as i32 - nw as i32).max(0));
+        let ny = (gy + gh as i32 - nh as i32).clamp(0, (self.screen_h as i32 - nh as i32).max(0));
+        let aux = x11rb::protocol::xproto::ConfigureWindowAux::new()
+            .x(nx)
+            .y(ny)
+            .width(nw)
+            .height(nh);
+        let _ = self.conn.configure_window(self.child, &aux);
+        let _ = self.conn.flush();
+        if let Ok(mut g) = self.shared.pip_geom.lock() {
+            *g = Some((nx, ny, nw, nh));
+        }
+    }
+
     pub fn focus_parent(&self) {
         use x11rb::connection::Connection as _;
         use x11rb::protocol::xproto::ConnectionExt as _;
@@ -502,21 +683,27 @@ impl X11Embed {
                 // if the rect is unchanged: mpv may not redraw into a
                 // remapped window without a fresh ConfigureNotify.
                 if !self.mapped || self.last_rect != Some((x, y, w, h)) {
-                    let aux = ConfigureWindowAux::new().x(x).y(y).width(w).height(h);
-                    if self.conn.configure_window(self.child, &aux).is_ok() {
-                        self.last_rect = Some((x, y, w, h));
-                        if let Some((pw, ph)) = self.parent_size() {
-                            if pw > 0 && ph > 0 {
-                                if let Ok(mut frac) = self.shared.frac.lock() {
-                                    *frac = Some((
-                                        x as f32 / pw as f32,
-                                        y as f32 / ph as f32,
-                                        w as f32 / pw as f32,
-                                        h as f32 / ph as f32,
-                                    ));
-                                }
+                    self.last_rect = Some((x, y, w, h));
+                    // Clamp to the parent's bounds before configuring:
+                    // a stale/scrolled rect must never spill the video
+                    // past the window's left/bottom edges (or over the
+                    // toolbar/title below the player area).
+                    let (cx, cy, cw, ch) = match self.parent_size() {
+                        Some((pw, ph)) if pw > 0 && ph > 0 => {
+                            let cx = x.clamp(0, pw as i32);
+                            let cy = y.clamp(0, ph as i32);
+                            let cw = w.min((pw as i32 - cx).max(0) as u32);
+                            let ch = h.min((ph as i32 - cy).max(0) as u32);
+                            if let Ok(mut rect) = self.shared.rect.lock() {
+                                *rect = Some(((cx, cy, cw, ch), pw));
                             }
+                            (cx, cy, cw, ch)
                         }
+                        _ => (x, y, w, h),
+                    };
+                    if cw > 0 && ch > 0 {
+                        let aux = ConfigureWindowAux::new().x(cx).y(cy).width(cw).height(ch);
+                        let _ = self.conn.configure_window(self.child, &aux);
                     }
                 }
                 if !self.mapped && self.conn.map_window(self.child).is_ok() {
@@ -551,13 +738,29 @@ impl X11Embed {
                 self.child,
                 &ChangeWindowAttributesAux::new().override_redirect(Some(1u32)),
             );
-            let x = self.screen_w.saturating_sub(340) as i16;
-            let y = self.screen_h.saturating_sub(220) as i16;
-            let _ = self.conn.reparent_window(self.child, self.root, x, y);
-            let aux = ConfigureWindowAux::new().width(320u32).height(180u32);
+            // Reuse the last PiP size (drag/preset) if there is one.
+            let (w, h) = {
+                let stored = match self.shared.pip_geom.lock() {
+                    Ok(g) => *g,
+                    Err(_) => None,
+                };
+                match stored {
+                    Some((_, _, w, h)) if w >= 160 && h >= 90 => (w, h),
+                    _ => (320, 180),
+                }
+            };
+            let x = (self.screen_w as i32 - w as i32 - 20).max(0);
+            let y = (self.screen_h as i32 - h as i32 - 40).max(0);
+            let _ = self
+                .conn
+                .reparent_window(self.child, self.root, x as i16, y as i16);
+            let aux = ConfigureWindowAux::new().width(w).height(h);
             let _ = self.conn.configure_window(self.child, &aux);
             let _ = self.conn.map_window(self.child);
             self.mapped = true;
+            if let Ok(mut g) = self.shared.pip_geom.lock() {
+                *g = Some((x, y, w, h));
+            }
         } else {
             let _ = self.conn.change_window_attributes(
                 self.child,

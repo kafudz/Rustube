@@ -114,6 +114,7 @@ struct PlayerActions {
     fullscreen_toggle: bool,
     quality_pick: Option<String>,
     perf_pick: Option<String>,
+    pip_size: Option<u32>,
 }
 
 struct PlayerSession {
@@ -1757,6 +1758,7 @@ impl RustubeApp {
         session: Option<&mut PlayerSession>,
         embed_present: bool,
         pip_active: bool,
+        pip_width: u32,
         perf_open: bool,
         quality_open: bool,
         ui: &mut egui::Ui,
@@ -1799,6 +1801,7 @@ impl RustubeApp {
         let mut fullscreen_toggle = false;
         let mut quality_pick: Option<String> = None;
         let mut perf_pick: Option<String> = None;
+        let mut pip_size_pick: Option<u32> = None;
         ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 4.0);
         ui.horizontal(|ui| {
             if ui
@@ -1938,6 +1941,32 @@ impl RustubeApp {
                 }
             });
         }
+        if pip_active {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("PiP size:")
+                        .size(11.0)
+                        .color(Color32::from_gray(170)),
+                );
+                for w in [240u32, 320, 480, 640] {
+                    let btn = egui::Button::new(format!("{w}"))
+                        .small()
+                        .fill(if w == pip_width {
+                            Color32::from_rgb(172, 44, 54)
+                        } else {
+                            Color32::TRANSPARENT
+                        });
+                    if ui.add_sized([44.0, 24.0], btn).clicked() {
+                        pip_size_pick = Some(w);
+                    }
+                }
+                ui.label(
+                    RichText::new("(or drag the PiP window / its bottom-right corner)")
+                        .size(11.0)
+                        .color(Color32::from_gray(140)),
+                );
+            });
+        }
         PlayerActions {
             pip_toggle,
             perf_toggle,
@@ -1946,6 +1975,7 @@ impl RustubeApp {
             fullscreen_toggle,
             quality_pick,
             perf_pick,
+            pip_size: pip_size_pick,
         }
     }
 
@@ -1968,6 +1998,11 @@ impl RustubeApp {
                 embed.set_pip(new_pip);
             }
             self.pip = new_pip;
+        }
+        if let Some(w) = actions.pip_size {
+            if let Some(embed) = &self.embed {
+                embed.set_pip_size(w);
+            }
         }
         if actions.fullscreen_toggle {
             if self.embed.is_some() {
@@ -2036,12 +2071,14 @@ impl RustubeApp {
             .show(ctx, |ui| {
                 let embed_present = self.embed.is_some();
                 let pip_active = self.pip;
+                let pip_width = self.embed.as_ref().map(|e| e.pip_width()).unwrap_or(320);
                 let perf_open = self.perf_open;
                 let quality_open = self.quality_open;
                 actions = Self::draw_player_controls(
                     self.player.as_mut(),
                     embed_present,
                     pip_active,
+                    pip_width,
                     perf_open,
                     quality_open,
                     ui,
@@ -2059,7 +2096,7 @@ impl RustubeApp {
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(15, 15, 15))
-                    .inner_margin(egui::Margin::symmetric(16, 8)),
+                    .inner_margin(egui::Margin::symmetric(12, 4)),
             )
             .show(ctx, |ui| {
                 // Absolute slots (left group / centred pill / right group):
@@ -2067,7 +2104,7 @@ impl RustubeApp {
                 // dead-centre at every window width. Flow-layout slots
                 // drifted it left (measured ~240px off-centre).
                 let avail = ui.available_rect_before_wrap();
-                let row_h = 38.0;
+                let row_h = 30.0;
                 let (row, _) = ui.allocate_exact_size(
                     egui::Vec2::new(avail.width(), row_h),
                     egui::Sense::hover(),
@@ -3049,12 +3086,14 @@ impl RustubeApp {
                 {
                     let embed_present = self.embed.is_some();
                     let pip_active = self.pip;
+                    let pip_width = self.embed.as_ref().map(|e| e.pip_width()).unwrap_or(320);
                     let perf_open = self.perf_open;
                     let quality_open = self.quality_open;
                     let acts = Self::draw_player_controls(
                         self.player.as_mut(),
                         embed_present,
                         pip_active,
+                        pip_width,
                         perf_open,
                         quality_open,
                         ui,
