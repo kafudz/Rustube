@@ -238,18 +238,23 @@ pub fn connect(
 /// or display failures are reported as errors and callers fall back to
 /// mpv's own window. Geometry is synced by the UI loop: `sync(Some(rect))`
 /// maps+moves the child to the physical-pixel rect, `sync(None)` unmaps it.
+/// Logical layout basis for thread-side player rect replication.
+#[derive(Clone, Copy)]
+pub struct EmbedBasis {
+    /// Player rect left minus sidebar width (constant across resizes).
+    pub dx: f32,
+    /// Player rect top (logical points; unaffected by width changes).
+    pub top: f32,
+    /// Manual sidebar-collapsed preference at sync time.
+    pub manual_collapsed: bool,
+    /// Logical-to-physical scale (pixels per point) at sync time.
+    pub ppp: f32,
+}
+
 /// State shared between the UI thread (authoritative per-frame sync) and
 /// the resize-listener thread (immediate tracking of parent resizes).
-/// Physical-pixel window rect (x, y, w, h).
-type PhysRect = (i32, i32, u32, u32);
-
 struct EmbedShared {
-    /// Last UI-synced physical child rect plus the parent physical
-    /// width at sync time. The listener thread scales by
-    /// (new_parent_w / pw) — width-driven, because the player layout
-    /// derives its height from its width (16:9): the child keeps its
-    /// ratio during drags instead of stretching with window height.
-    rect: std::sync::Mutex<Option<(PhysRect, u32)>>,
+    basis: std::sync::Mutex<Option<EmbedBasis>>,
     /// Floating PiP geometry on the root window (x, y, w, h in root
     /// coordinates); updated by drags and size presets.
     pip_geom: std::sync::Mutex<Option<(i32, i32, u32, u32)>>,
@@ -334,7 +339,7 @@ impl X11Embed {
         .check()?;
         conn.flush().context("could not flush X11 requests")?;
         let shared = std::sync::Arc::new(EmbedShared {
-            rect: std::sync::Mutex::new(None),
+            basis: std::sync::Mutex::new(None),
             pip_geom: std::sync::Mutex::new(None),
             pip: std::sync::atomic::AtomicBool::new(false),
             mapped: std::sync::atomic::AtomicBool::new(false),
@@ -562,38 +567,42 @@ impl X11Embed {
                             if shared.pip.load(Relaxed) || !shared.mapped.load(Relaxed) {
                                 continue;
                             }
-                            let stored = match shared.rect.lock() {
+                            if shared.in_fullscreen.load(Relaxed) {
+                                continue;
+                            }
+                            let basis = match shared.basis.lock() {
                                 Ok(g) => *g,
                                 Err(_) => None,
                             };
-                            let Some(((x0, y0, w0, h0), pw)) = stored else {
+                            let Some(basis) = basis else {
                                 continue;
                             };
-                            if pw == 0 {
+                            if basis.ppp <= 0.0 {
                                 continue;
                             }
-                            // Width-driven scale: height follows width
-                            // (16:9 player), y stays put — a vertical-only
-                            // drag must not stretch the video (leak over
-                            // the toolbar) or shrink it.
-                            let s = size.0 as f32 / pw as f32;
-                            let x = ((x0 as f32 * s).floor() as i32).clamp(0, size.0 as i32);
-                            // Cap by the scaled basis right/bottom edges
-                            // (inset already applied at sync time), so a
-                            // layout switch mid-drag (sidebar collapse,
-                            // stacked<->side-by-side) can never push the
-                            // video past the allocated rect's right or
-                            // bottom edge until the next frame sync.
+                            // Replicate the Watch layout at the new width:
+                            // sidebar collapses below 720 logical px,
+                            // content stacks below 900px, height is
+                            // width-derived (16:9). Vertical-only drags
+                            // leave the rect unchanged (no stretch/leak).
+                            let lw = size.0 as f32 / basis.ppp;
+                            let collapsed = basis.manual_collapsed || lw < 720.0;
+                            let sidebar_w = if collapsed { 56.0 } else { 168.0 };
+                            let avail = (lw - sidebar_w - 32.0).max(0.0);
+                            let left_w = if avail < 900.0 { avail } else { avail * 0.67 };
+                            let lx = sidebar_w + basis.dx;
+                            let ly = basis.top;
+                            let lh = left_w * 9.0 / 16.0;
+                            // Same calibrated conversion as the capture
+                            // site, then clamp inside the parent.
+                            let x = ((lx * basis.ppp).floor() as i32 + 1).clamp(0, size.0 as i32);
+                            let y = ((ly * basis.ppp).floor() as i32 + 1).clamp(0, size.1 as i32);
                             let right =
-                                (((x0 + w0 as i32) as f32 * s).floor() as i32).min(size.0 as i32);
-                            let cw = ((right - x).max(0) as u32)
-                                .min((w0 as f32 * s).floor() as u32)
-                                .max(1);
-                            let y = y0.clamp(0, size.1 as i32);
-                            let bottom = (y0 + (h0 as f32 * s).floor() as i32).min(size.1 as i32);
-                            let ch = ((bottom - y).max(0) as u32)
-                                .min((h0 as f32 * s).floor() as u32)
-                                .max(1);
+                                (((lx + left_w) * basis.ppp).ceil() as i32 - 1).min(size.0 as i32);
+                            let bottom =
+                                (((ly + lh) * basis.ppp).ceil() as i32 - 1).min(size.1 as i32);
+                            let cw = ((right - x).max(0) as u32).max(1);
+                            let ch = ((bottom - y).max(0) as u32).max(1);
                             let aux = ConfigureWindowAux::new().x(x).y(y).width(cw).height(ch);
                             let _ = conn.configure_window(child, &aux);
                             let _ = conn.flush();
@@ -657,6 +666,14 @@ impl X11Embed {
         self.shared
             .exit_requested
             .swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Store the logical layout basis used by the listener thread to
+    /// replicate the player rect during window drags.
+    pub fn set_basis(&self, basis: EmbedBasis) {
+        if let Ok(mut g) = self.shared.basis.lock() {
+            *g = Some(basis);
+        }
     }
 
     /// Register the egui context so parent resizes can wake repaints.
@@ -763,12 +780,12 @@ impl X11Embed {
                 // Force a configure on the unmapped->mapped transition even
                 // if the rect is unchanged: mpv may not redraw into a
                 // remapped window without a fresh ConfigureNotify.
-                if !self.mapped
+                if self
+                    .shared
+                    .dirty
+                    .swap(false, std::sync::atomic::Ordering::Relaxed)
+                    || !self.mapped
                     || self.last_rect != Some((x, y, w, h))
-                    || self
-                        .shared
-                        .dirty
-                        .swap(false, std::sync::atomic::Ordering::Relaxed)
                 {
                     self.last_rect = Some((x, y, w, h));
                     // Clamp to the parent's bounds before configuring:
@@ -781,9 +798,6 @@ impl X11Embed {
                             let cy = y.clamp(0, ph as i32);
                             let cw = w.min((pw as i32 - cx).max(0) as u32);
                             let ch = h.min((ph as i32 - cy).max(0) as u32);
-                            if let Ok(mut rect) = self.shared.rect.lock() {
-                                *rect = Some(((cx, cy, cw, ch), pw));
-                            }
                             (cx, cy, cw, ch)
                         }
                         _ => (x, y, w, h),

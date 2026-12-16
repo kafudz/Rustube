@@ -477,6 +477,81 @@ pub struct RustubeApp {
     egui_ctx: egui::Context,
 }
 
+/// Interpret pill input as an address when it looks like one: full or
+/// bare YouTube URLs (watch/shorts/embed/live/youtu.be), bare video
+/// IDs, or any scheme-ful URL. Returns the URL to resolve, or None to
+/// treat the input as search text.
+fn normalize_address_input(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if t.is_empty() || t.contains(char::is_whitespace) {
+        return None;
+    }
+    let is_id = |s: &str| {
+        s.len() == 11
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    // Bare video ID (require a digit/_/-/uppercase so plain 11-letter
+    // words still search as text).
+    if is_id(t)
+        && t.bytes()
+            .any(|b| b.is_ascii_digit() || b == b'_' || b == b'-' || b.is_ascii_uppercase())
+    {
+        return Some(format!("https://www.youtube.com/watch?v={t}"));
+    }
+    let stripped = t
+        .strip_prefix("https://")
+        .or_else(|| t.strip_prefix("http://"))
+        .unwrap_or(t);
+    let had_scheme = stripped.len() != t.len();
+    let host = stripped
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let yt_host = matches!(
+        host.as_str(),
+        "youtube.com"
+            | "www.youtube.com"
+            | "m.youtube.com"
+            | "music.youtube.com"
+            | "youtu.be"
+            | "www.youtu.be"
+            | "youtube-nocookie.com"
+            | "www.youtube-nocookie.com"
+    );
+    if yt_host {
+        let path = stripped[host.len()..]
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("");
+        let segments: Vec<&str> = path.split('/').collect();
+        let mut id: Option<&str> = None;
+        if host.contains("youtu.be") {
+            id = segments.get(1).copied();
+        } else if segments.get(1) == Some(&"watch") {
+            id = stripped
+                .split('?')
+                .nth(1)
+                .and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix("v=")));
+        } else if matches!(
+            segments.get(1).copied(),
+            Some("shorts" | "embed" | "live" | "v")
+        ) {
+            id = segments.get(2).copied();
+        }
+        if let Some(id) = id.filter(|id| is_id(id)) {
+            return Some(format!("https://www.youtube.com/watch?v={id}"));
+        }
+        return Some(format!("https://{stripped}"));
+    }
+    if had_scheme {
+        Some(t.to_owned())
+    } else {
+        None
+    }
+}
+
 impl RustubeApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         // Compact, low-contrast dark theme: dense spacing, small radii,
@@ -702,7 +777,8 @@ impl RustubeApp {
 
         self.search_generation = self.search_generation.wrapping_add(1);
         let generation = self.search_generation;
-        let is_url = query.starts_with("https://") || query.starts_with("http://");
+        let address = normalize_address_input(&query);
+        let is_url = address.is_some();
         self.search_text = query.clone();
         self.search_was_url = is_url;
         let (sender, receiver) = mpsc::channel();
@@ -719,11 +795,11 @@ impl RustubeApp {
         let search_cancel = Arc::new(AtomicBool::new(false));
         self.search_cancel = Some(search_cancel.clone());
         self.workers.spawn(move || {
-            // http:// goes through video_info too, which rejects it with a
-            // clear message instead of treating the URL as search text.
-            let result = if query.starts_with("https://") || query.starts_with("http://") {
+            // Addresses (bare or scheme-ful) resolve through video_info
+            // instead of being treated as search text.
+            let result = if let Some(url) = &address {
                 ytdlp
-                    .video_info_with_cancel(&query, &search_cancel)
+                    .video_info_with_cancel(url, &search_cancel)
                     .map(|video| vec![video])
             } else if let Some(instance) = &invidious {
                 crate::invidious::search(instance, &query, 20)
@@ -1297,7 +1373,12 @@ impl RustubeApp {
                         self.busy = false;
                         self.status_message = format!("{} results", self.videos.len());
                         self.error_message = None;
-                        if !self.search_was_url {
+                        if self.search_was_url {
+                            if let Some(video) = self.videos.first().cloned() {
+                                let queue = self.videos.clone();
+                                self.open_watch(video, queue);
+                            }
+                        } else {
                             let now_ms = std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .map(|d| d.as_millis() as i64)
@@ -2310,7 +2391,7 @@ impl RustubeApp {
             .frame(
                 egui::Frame::default()
                     .fill(Color32::from_rgb(15, 15, 15))
-                    .inner_margin(egui::Margin::symmetric(12, 4)),
+                    .inner_margin(egui::Margin::symmetric(12, 6)),
             )
             .show(ctx, |ui| {
                 // Absolute slots (left group / centred pill / right group):
@@ -2318,7 +2399,7 @@ impl RustubeApp {
                 // dead-centre at every window width. Flow-layout slots
                 // drifted it left (measured ~240px off-centre).
                 let avail = ui.available_rect_before_wrap();
-                let row_h = 30.0;
+                let row_h = 28.0;
                 let (row, _) = ui.allocate_exact_size(
                     egui::Vec2::new(avail.width(), row_h),
                     egui::Sense::hover(),
@@ -2374,7 +2455,7 @@ impl RustubeApp {
                         .fill(Color32::from_rgb(18, 18, 18))
                         .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
                         .corner_radius(egui::CornerRadius::same(3))
-                        .inner_margin(egui::Margin::symmetric(10, 4))
+                        .inner_margin(egui::Margin::symmetric(10, 3))
                         .show(&mut pill, |ui| {
                             ui.horizontal(|ui| {
                                 let response = ui.add(
@@ -2390,7 +2471,9 @@ impl RustubeApp {
                                 }
                                 if ui
                                     .add(
-                                        egui::Button::new("🔍").fill(Color32::from_rgb(34, 34, 34)),
+                                        egui::Button::new("🔍")
+                                            .small()
+                                            .fill(Color32::from_rgb(34, 34, 34)),
                                     )
                                     .clicked()
                                 {
@@ -3228,12 +3311,22 @@ impl RustubeApp {
                     // top is exact), so calibrate per-edge to land
                     // exactly on the painted bounds.
                     let left = (rect.left() * ppi).floor() as i32 + 1;
-                    let top = (rect.top() * ppi).floor() as i32;
+                    let top = (rect.top() * ppi).floor() as i32 + 1;
                     let right = (rect.right() * ppi).ceil() as i32 - 1;
                     let bottom = (rect.bottom() * ppi).ceil() as i32 - 1;
                     let w = (right - left).max(0) as u32;
                     let h = (bottom - top).max(0) as u32;
                     captured_rect = Some((left, top, w, h));
+                    if let Some(embed) = &self.embed {
+                        let logical_w = ui.ctx().screen_rect().width();
+                        let collapsed_eff = self.sidebar_collapsed || logical_w < 720.0;
+                        embed.set_basis(crate::player::EmbedBasis {
+                            dx: rect.left() - if collapsed_eff { 56.0 } else { 168.0 },
+                            top: rect.top(),
+                            manual_collapsed: self.sidebar_collapsed,
+                            ppp: ppi,
+                        });
+                    }
                 }
                 let painter = ui.painter().clone();
                 painter.rect_filled(
@@ -4383,7 +4476,26 @@ impl eframe::App for RustubeApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{age_label, fmt_compact, valid_thumbnail_url};
+    use super::{age_label, fmt_compact, normalize_address_input, valid_thumbnail_url};
+
+    #[test]
+    fn address_inputs_normalize() {
+        let n = normalize_address_input;
+        let watch = Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ".to_owned());
+        assert_eq!(n("dQw4w9WgXcQ"), watch);
+        assert_eq!(n("youtu.be/dQw4w9WgXcQ"), watch);
+        assert_eq!(n("  youtu.be/dQw4w9WgXcQ?si=xyz  "), watch);
+        assert_eq!(n("www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s"), watch);
+        assert_eq!(n("https://youtube.com/shorts/dQw4w9WgXcQ"), watch);
+        assert_eq!(n("m.youtube.com/watch?v=dQw4w9WgXcQ"), watch);
+        assert_eq!(
+            n("https://example.com/page").as_deref(),
+            Some("https://example.com/page")
+        );
+        assert_eq!(n("rust programming"), None);
+        assert_eq!(n("hello"), None);
+        assert_eq!(n(""), None);
+    }
 
     #[test]
     fn compact_counts_like_youtube() {
