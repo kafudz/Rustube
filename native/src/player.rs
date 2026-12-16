@@ -102,10 +102,6 @@ impl PlayerHandle {
         self.send(set_property("fullscreen", json!(on)));
     }
 
-    pub fn screenshot(&self) {
-        self.send(json!({"command": ["screenshot"]}).to_string());
-    }
-
     pub fn quit(&self) {
         self.send(json!({"command": ["quit"]}).to_string());
     }
@@ -237,6 +233,21 @@ pub fn connect(
 /// or display failures are reported as errors and callers fall back to
 /// mpv's own window. Geometry is synced by the UI loop: `sync(Some(rect))`
 /// maps+moves the child to the physical-pixel rect, `sync(None)` unmaps it.
+/// State shared between the UI thread (authoritative per-frame sync) and
+/// the resize-listener thread (immediate tracking of parent resizes).
+struct EmbedShared {
+    /// Child rect as fractions of the parent's physical size
+    /// (x/W, y/H, w/W, h/H), from the last UI-thread sync.
+    frac: std::sync::Mutex<Option<(f32, f32, f32, f32)>>,
+    pip: std::sync::atomic::AtomicBool,
+    mapped: std::sync::atomic::AtomicBool,
+    alive: std::sync::atomic::AtomicBool,
+    /// Embedded fullscreen is active (listener thread polls Esc).
+    in_fullscreen: std::sync::atomic::AtomicBool,
+    /// Esc pressed while fullscreen (consumed by the UI thread).
+    exit_requested: std::sync::atomic::AtomicBool,
+}
+
 pub struct X11Embed {
     conn: x11rb::rust_connection::RustConnection,
     child: u32,
@@ -246,6 +257,8 @@ pub struct X11Embed {
     screen_h: u16,
     mapped: bool,
     last_rect: Option<(i32, i32, u32, u32)>,
+    shared: std::sync::Arc<EmbedShared>,
+    resize_thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl X11Embed {
@@ -293,6 +306,107 @@ impl X11Embed {
         .context("could not create embed child window")?
         .check()?;
         conn.flush().context("could not flush X11 requests")?;
+        let shared = std::sync::Arc::new(EmbedShared {
+            frac: std::sync::Mutex::new(None),
+            pip: std::sync::atomic::AtomicBool::new(false),
+            mapped: std::sync::atomic::AtomicBool::new(false),
+            alive: std::sync::atomic::AtomicBool::new(true),
+            in_fullscreen: std::sync::atomic::AtomicBool::new(false),
+            exit_requested: std::sync::atomic::AtomicBool::new(false),
+        });
+        // Resize-tracking thread: egui only repaints on its own frames,
+        // and some WMs deliver a stream of parent ConfigureNotify events
+        // during an interactive drag without a matching frame each time.
+        // Listening here reconfigures the mpv child at X-event speed so
+        // it follows every intermediate window size; the UI thread's
+        // per-frame sync then corrects any fractional approximation.
+        // (Event masks are per-connection, so this cannot disturb
+        // winit's own selection on the parent window.)
+        let resize_thread = {
+            let shared = std::sync::Arc::clone(&shared);
+            std::thread::spawn(move || {
+                use std::sync::atomic::Ordering::Relaxed;
+                use x11rb::connection::Connection as _;
+                use x11rb::protocol::xproto::ConfigureWindowAux;
+                use x11rb::protocol::xproto::ConnectionExt as _;
+                let Ok((conn, _)) = x11rb::connect(None::<&str>) else {
+                    return;
+                };
+                let _ = conn.change_window_attributes(
+                    parent,
+                    &x11rb::protocol::xproto::ChangeWindowAttributesAux::new()
+                        .event_mask(x11rb::protocol::xproto::EventMask::STRUCTURE_NOTIFY),
+                );
+                let _ = conn.flush();
+                // Keycode for Escape (keysym 0xff1b), for fullscreen exit
+                // polling: in embedded fullscreen the mpv child window
+                // holds keyboard focus, so egui never sees the keypress.
+                // XQueryKeymap reports physical key state regardless of
+                // focus, so the UI thread can still exit fullscreen.
+                let esc_keycode: Option<u8> = (8u16..=255).find_map(|kc| {
+                    let kc = kc as u8;
+                    match conn.get_keyboard_mapping(kc, 1) {
+                        Ok(cookie) => match cookie.reply() {
+                            Ok(map) if map.keysyms.contains(&0xff1b) => Some(kc),
+                            _ => None,
+                        },
+                        Err(_) => None,
+                    }
+                });
+                let mut last_size: Option<(u16, u16)> = None;
+                while shared.alive.load(Relaxed) {
+                    if shared.in_fullscreen.load(Relaxed) {
+                        if let Some(kc) = esc_keycode {
+                            if let Ok(cookie) = conn.query_keymap() {
+                                if let Ok(reply) = cookie.reply() {
+                                    let byte = reply.keys[(kc / 8) as usize];
+                                    if byte & (1 << (kc % 8)) != 0 {
+                                        shared.exit_requested.store(true, Relaxed);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    match conn.poll_for_event() {
+                        Ok(Some(x11rb::protocol::Event::ConfigureNotify(ev)))
+                            if ev.window == parent =>
+                        {
+                            let size = (ev.width, ev.height);
+                            if last_size == Some(size) {
+                                continue;
+                            }
+                            last_size = Some(size);
+                            if shared.pip.load(Relaxed) || !shared.mapped.load(Relaxed) {
+                                continue;
+                            }
+                            let frac = match shared.frac.lock() {
+                                Ok(g) => *g,
+                                Err(_) => None,
+                            };
+                            let Some((fx, fy, fw, fh)) = frac else {
+                                continue;
+                            };
+                            let (w, h) = (size.0 as f32, size.1 as f32);
+                            if w <= 0.0 || h <= 0.0 {
+                                continue;
+                            }
+                            let x = ((fx * w).floor() as i32).clamp(0, size.0 as i32);
+                            let y = ((fy * h).floor() as i32).clamp(0, size.1 as i32);
+                            let cw =
+                                (((size.0 as i32 - x) as f32).min(fw * w).floor() as u32).max(1);
+                            let ch =
+                                (((size.1 as i32 - y) as f32).min(fh * h).floor() as u32).max(1);
+                            let aux = ConfigureWindowAux::new().x(x).y(y).width(cw).height(ch);
+                            let _ = conn.configure_window(child, &aux);
+                            let _ = conn.flush();
+                        }
+                        Ok(_) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                        Err(_) => break,
+                    }
+                }
+            })
+            .into()
+        };
         Ok(Self {
             conn,
             child,
@@ -302,11 +416,48 @@ impl X11Embed {
             screen_h,
             mapped: false,
             last_rect: None,
+            shared,
+            resize_thread,
         })
     }
 
     pub fn child_id(&self) -> u32 {
         self.child
+    }
+
+    /// Mark embedded-fullscreen active/inactive (enables Esc polling in
+    /// the resize-listener thread, which works regardless of which
+    /// window holds keyboard focus).
+    pub fn set_fullscreen_active(&self, on: bool) {
+        self.shared
+            .in_fullscreen
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+        if !on {
+            self.shared
+                .exit_requested
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Consume a pending Esc-exit request from the listener thread.
+    pub fn take_fullscreen_exit(&self) -> bool {
+        self.shared
+            .exit_requested
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Give keyboard focus to the app (parent) window. Used when entering
+    /// embedded fullscreen so egui keys (Esc) work when possible; the
+    /// keymap poll covers the case where mpv keeps focus anyway.
+    pub fn focus_parent(&self) {
+        use x11rb::connection::Connection as _;
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        let _ = self.conn.set_input_focus(
+            x11rb::protocol::xproto::InputFocus::PARENT,
+            self.parent,
+            0u32,
+        );
+        let _ = self.conn.flush();
     }
 
     /// Physical/logical scale of the parent window, measured from X11
@@ -328,6 +479,17 @@ impl X11Embed {
         }
     }
 
+    fn parent_size(&self) -> Option<(u32, u32)> {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        match self.conn.get_geometry(self.parent) {
+            Ok(reply) => match reply.reply() {
+                Ok(geom) => Some((geom.width as u32, geom.height as u32)),
+                Err(_) => None,
+            },
+            Err(_) => None,
+        }
+    }
+
     /// Map/move to `rect` (physical pixels, relative to parent origin), or
     /// unmap when `None`. No-op when the requested state already applies.
     pub fn sync(&mut self, rect: Option<(i32, i32, u32, u32)>) {
@@ -343,6 +505,18 @@ impl X11Embed {
                     let aux = ConfigureWindowAux::new().x(x).y(y).width(w).height(h);
                     if self.conn.configure_window(self.child, &aux).is_ok() {
                         self.last_rect = Some((x, y, w, h));
+                        if let Some((pw, ph)) = self.parent_size() {
+                            if pw > 0 && ph > 0 {
+                                if let Ok(mut frac) = self.shared.frac.lock() {
+                                    *frac = Some((
+                                        x as f32 / pw as f32,
+                                        y as f32 / ph as f32,
+                                        w as f32 / pw as f32,
+                                        h as f32 / ph as f32,
+                                    ));
+                                }
+                            }
+                        }
                     }
                 }
                 if !self.mapped && self.conn.map_window(self.child).is_ok() {
@@ -355,6 +529,9 @@ impl X11Embed {
                 }
             }
         }
+        self.shared
+            .mapped
+            .store(self.mapped, std::sync::atomic::Ordering::Relaxed);
         let _ = self.conn.flush();
     }
 
@@ -366,6 +543,9 @@ impl X11Embed {
         use x11rb::connection::Connection as _;
         use x11rb::protocol::xproto::ConnectionExt as _;
         use x11rb::protocol::xproto::{ChangeWindowAttributesAux, ConfigureWindowAux};
+        self.shared
+            .pip
+            .store(on, std::sync::atomic::Ordering::Relaxed);
         if on {
             let _ = self.conn.change_window_attributes(
                 self.child,
@@ -393,6 +573,12 @@ impl X11Embed {
     pub fn destroy(mut self) {
         use x11rb::connection::Connection as _;
         use x11rb::protocol::xproto::ConnectionExt as _;
+        self.shared
+            .alive
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.resize_thread.take() {
+            let _ = handle.join();
+        }
         let _ = self.conn.destroy_window(self.child);
         let _ = self.conn.flush();
         self.child = 0;

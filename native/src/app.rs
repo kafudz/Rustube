@@ -103,6 +103,19 @@ impl Workers {
     }
 }
 
+/// Outcome of one toolbar render, applied by the caller afterwards
+/// (keeps the controls function free of whole-`self` borrows).
+#[derive(Default)]
+struct PlayerActions {
+    pip_toggle: bool,
+    perf_toggle: bool,
+    quality_toggle: bool,
+    stop: bool,
+    fullscreen_toggle: bool,
+    quality_pick: Option<String>,
+    perf_pick: Option<String>,
+}
+
 struct PlayerSession {
     handle: PlayerHandle,
     events: std::sync::mpsc::Receiver<PlayerEvent>,
@@ -257,7 +270,7 @@ fn draw_thumbnail(
     let painter = ui.painter().clone();
     painter.rect_filled(
         rect,
-        egui::CornerRadius::same(5),
+        egui::CornerRadius::same(3),
         Color32::from_rgb(31, 31, 31),
     );
     match texture {
@@ -291,7 +304,7 @@ fn draw_thumbnail(
         );
         painter.rect_filled(
             badge_rect,
-            egui::CornerRadius::same(5),
+            egui::CornerRadius::same(3),
             Color32::from_black_alpha(200),
         );
         painter.galley(
@@ -430,6 +443,10 @@ pub struct RustubeApp {
     thumb_receiver: Receiver<(String, Result<egui::ColorImage, String>)>,
     /// Picture-in-picture mode (X11 embed floating window).
     pip: bool,
+    /// Embedded fullscreen: app window itself is fullscreen and only
+    /// the video surface is drawn (mpv's fullscreen property is a no-op
+    /// on a --wid child window).
+    player_fullscreen: bool,
     dearrow_sender: Sender<(String, Option<crate::dearrow::Branding>)>,
     dearrow_receiver: Receiver<(String, Option<crate::dearrow::Branding>)>,
     /// Branding for the currently-watched video: `(video_id, branding)`.
@@ -467,10 +484,10 @@ impl RustubeApp {
         visuals.widgets.hovered.bg_fill = Color32::from_rgb(45, 47, 55);
         visuals.widgets.active.bg_fill = Color32::from_rgb(56, 59, 69);
         visuals.selection.bg_fill = Color32::from_rgb(172, 44, 54);
-        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(5);
-        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
-        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
-        visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
+        visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(3);
+        visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(3);
+        visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(3);
+        visuals.widgets.active.corner_radius = egui::CornerRadius::same(3);
         cc.egui_ctx.set_visuals(visuals);
         // Fallback font for icon glyphs (⌂ ▦ ↓ ▤ …) the bundled default
         // font lacks. System DejaVu is present on Linux; silently skipped
@@ -581,6 +598,7 @@ impl RustubeApp {
             thumb_sender: thumb_tx,
             thumb_receiver: thumb_rx,
             pip: false,
+            player_fullscreen: false,
             dearrow_sender: dearrow_tx,
             dearrow_receiver: dearrow_rx,
             dearrow_state: None,
@@ -926,17 +944,6 @@ impl RustubeApp {
                     self.settings.max_height
                 )
             ))
-            .arg("--screenshot-format=png")
-            .arg(format!(
-                "--screenshot-directory={}",
-                dirs::picture_dir()
-                    .unwrap_or_else(|| {
-                        dirs::home_dir()
-                            .unwrap_or_else(|| PathBuf::from("."))
-                            .join("Pictures")
-                    })
-                    .display()
-            ))
             .arg("--title=Rustube");
         if self.settings.sponsorblock {
             command.arg("--sponsorblock-mark=all");
@@ -966,6 +973,10 @@ impl RustubeApp {
         match wid {
             Some(id) => {
                 command.arg(format!("--wid={id}"));
+                // Keep keyboard focus with the app window (egui Esc
+                // exits embedded fullscreen; mpv would otherwise grab
+                // keys on its VO window).
+                command.arg("--input-vo-keyboard=no");
             }
             None => {
                 command.arg("--force-window=yes");
@@ -1742,8 +1753,15 @@ impl RustubeApp {
         refs.iter().map(|v| Video::from(*v)).collect()
     }
 
-    fn draw_player_controls(&mut self, ui: &mut egui::Ui) {
-        if self.player.is_none() {
+    fn draw_player_controls(
+        session: Option<&mut PlayerSession>,
+        embed_present: bool,
+        pip_active: bool,
+        perf_open: bool,
+        quality_open: bool,
+        ui: &mut egui::Ui,
+    ) -> PlayerActions {
+        if session.is_none() {
             // Normal (stopped) mode: keep the toolbar present but disabled,
             // so the layout doesn't jump when playback starts/stops.
             ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 4.0);
@@ -1759,7 +1777,6 @@ impl RustubeApp {
                         egui::Button::new(RichText::new("↻").size(13.0)).small(),
                     );
                     ui.add_sized([34.0, 24.0], egui::Button::new("⛶").small());
-                    ui.add_sized([34.0, 24.0], egui::Button::new("📷").small());
                     ui.add_sized([34.0, 24.0], egui::Button::new("⚡").small());
                     ui.add_sized(
                         [34.0, 24.0],
@@ -1772,24 +1789,17 @@ impl RustubeApp {
                         .color(Color32::from_gray(140)),
                 );
             });
-            return;
+            return PlayerActions::default();
         }
-        let session = self.player.as_mut().expect("checked is_some above");
-        let embed_present = self.embed.is_some();
-        let pip_active = self.pip;
+        let session = session.expect("checked is_some above");
         let mut stop_clicked = false;
         let mut pip_toggle = false;
         let mut perf_toggle = false;
         let mut quality_toggle = false;
-        let mut screenshot_clicked = false;
+        let mut fullscreen_toggle = false;
         let mut quality_pick: Option<String> = None;
         let mut perf_pick: Option<String> = None;
-        // Compact breakpoints follow window width: drop title/time
-        // text and shrink quality chrome when tight.
         ui.spacing_mut().item_spacing = egui::Vec2::new(6.0, 4.0);
-        let bar_w = ui.available_width();
-        let compact = bar_w < 760.0;
-        let very_compact = bar_w < 520.0;
         ui.horizontal(|ui| {
             if ui
                 .add_sized(
@@ -1817,7 +1827,7 @@ impl RustubeApp {
             {
                 pip_toggle = true;
             }
-            // (single toolbar row: transport + skip/speed/loop/fullscreen/screenshot/perf/quality, then title/time at the end)
+            // (single toolbar row: transport + skip/speed/loop/fullscreen/perf/quality)
             if ui
                 .add_sized([34.0, 24.0], egui::Button::new("‹10").small())
                 .clicked()
@@ -1861,28 +1871,12 @@ impl RustubeApp {
                 .add_sized([34.0, 24.0], egui::Button::new("⛶").small())
                 .clicked()
             {
-                let next = !session.fullscreen;
-                session.fullscreen = next;
-                session.handle.set_fullscreen(next);
-            }
-            if ui
-                .add_sized([34.0, 24.0], egui::Button::new("📷").small())
-                .clicked()
-            {
-                session.handle.screenshot();
-                screenshot_clicked = true;
-            }
-            if session.video_h > 0 && !compact {
-                ui.label(
-                    RichText::new(format!("{}x{}", session.video_w, session.video_h))
-                        .size(11.0)
-                        .color(Color32::from_gray(150)),
-                );
+                fullscreen_toggle = true;
             }
             if ui
                 .add_sized(
                     [34.0, 24.0],
-                    egui::Button::new(RichText::new("⚡").size(13.0)).fill(if self.perf_open {
+                    egui::Button::new(RichText::new("⚡").size(13.0)).fill(if perf_open {
                         Color32::from_rgb(172, 44, 54)
                     } else {
                         Color32::TRANSPARENT
@@ -1896,7 +1890,7 @@ impl RustubeApp {
                 .add_sized(
                     [34.0, 24.0],
                     egui::Button::new(RichText::new("HD").size(11.0).strong()).fill(
-                        if self.quality_open {
+                        if quality_open {
                             Color32::from_rgb(172, 44, 54)
                         } else {
                             Color32::TRANSPARENT
@@ -1907,31 +1901,12 @@ impl RustubeApp {
             {
                 quality_toggle = true;
             }
-            if session.duration > 0.0 {
-                if !very_compact {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} / {}",
-                            crate::player::format_time(session.position),
-                            crate::player::format_time(session.duration)
-                        ))
-                        .size(11.0)
-                        .color(Color32::from_gray(170)),
-                    );
-                }
-            } else if session.ended {
-                ui.label(
-                    RichText::new("Ended")
-                        .size(11.0)
-                        .color(Color32::from_gray(170)),
-                );
-            }
             // No title text in the toolbar (it squeezed the row at
             // narrow widths); the title is directly below the video.
         });
         // Inline expanding selector rows (popups would be hidden under the
         // embedded mpv X window, which composites above egui popups).
-        if self.perf_open {
+        if perf_open {
             ui.horizontal(|ui| {
                 for (value, label) in [
                     ("balanced", "Balanced"),
@@ -1944,7 +1919,7 @@ impl RustubeApp {
                 }
             });
         }
-        if self.quality_open {
+        if quality_open {
             ui.horizontal_wrapped(|ui| {
                 for (value, label) in [
                     ("auto", "Auto"),
@@ -1963,41 +1938,77 @@ impl RustubeApp {
                 }
             });
         }
-        if perf_toggle {
+        PlayerActions {
+            pip_toggle,
+            perf_toggle,
+            quality_toggle,
+            stop: stop_clicked,
+            fullscreen_toggle,
+            quality_pick,
+            perf_pick,
+        }
+    }
+
+    fn apply_player_actions(&mut self, ctx: &egui::Context, actions: PlayerActions) {
+        if actions.perf_toggle {
             self.perf_open = !self.perf_open;
             if self.perf_open {
                 self.quality_open = false;
             }
         }
-        if quality_toggle {
+        if actions.quality_toggle {
             self.quality_open = !self.quality_open;
             if self.quality_open {
                 self.perf_open = false;
             }
         }
-        if pip_toggle {
+        if actions.pip_toggle {
             let new_pip = !self.pip;
             if let Some(embed) = &mut self.embed {
                 embed.set_pip(new_pip);
             }
             self.pip = new_pip;
         }
-        if screenshot_clicked {
-            self.status_message = "Screenshot requested (saved to Pictures)".to_owned();
+        if actions.fullscreen_toggle {
+            if self.embed.is_some() {
+                // Embedded mpv ignores its own fullscreen property (no
+                // top-level window of its own), so fullscreen the app
+                // window and draw only the video surface (see update()).
+                let next = !self.player_fullscreen;
+                if next && self.pip {
+                    if let Some(embed) = &mut self.embed {
+                        embed.set_pip(false);
+                    }
+                    self.pip = false;
+                }
+                self.player_fullscreen = next;
+                if let Some(embed) = &self.embed {
+                    embed.set_fullscreen_active(next);
+                    if next {
+                        embed.focus_parent();
+                    }
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(next));
+            } else if let Some(session) = &mut self.player {
+                // Non-embedded: mpv has its own window, its property works.
+                let next = !session.fullscreen;
+                session.fullscreen = next;
+                session.handle.set_fullscreen(next);
+            }
         }
-        if let Some(quality) = quality_pick {
+        if let Some(quality) = actions.quality_pick {
             self.quality_open = false;
             if quality != self.settings.quality_override {
                 self.apply_quality(quality);
             }
         }
-        if let Some(preset) = perf_pick {
+        if let Some(preset) = actions.perf_pick {
             self.perf_open = false;
             if preset != self.settings.performance {
                 self.apply_perf(preset);
             }
         }
-        if stop_clicked {
+        if actions.stop {
             self.stop_player();
             self.status_message = "Playback stopped".to_owned();
         }
@@ -2019,9 +2030,24 @@ impl RustubeApp {
         if self.current_tab == Tab::Watch || self.player.is_none() {
             return;
         }
+        let mut actions = PlayerActions::default();
         egui::TopBottomPanel::bottom("player")
             .frame(Self::player_bar_frame())
-            .show(ctx, |ui| self.draw_player_controls(ui));
+            .show(ctx, |ui| {
+                let embed_present = self.embed.is_some();
+                let pip_active = self.pip;
+                let perf_open = self.perf_open;
+                let quality_open = self.quality_open;
+                actions = Self::draw_player_controls(
+                    self.player.as_mut(),
+                    embed_present,
+                    pip_active,
+                    perf_open,
+                    quality_open,
+                    ui,
+                );
+            });
+        self.apply_player_actions(ctx, actions);
     }
 
     fn draw_header(&mut self, ctx: &egui::Context) {
@@ -2036,108 +2062,114 @@ impl RustubeApp {
                     .inner_margin(egui::Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    // Equal side slots so the search pill lands on the
-                    // true window centre regardless of group widths.
-                    let total_w = ui.available_width();
-                    let side_w = (total_w * 0.24).clamp(170.0, 250.0);
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(side_w, 38.0),
-                        Layout::left_to_right(Align::Center),
-                        |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new("☰").size(16.0))
-                                        .fill(Color32::TRANSPARENT),
-                                )
-                                .clicked()
-                            {
-                                toggle_sidebar = true;
-                            }
-                            ui.add_space(4.0);
-                            // Logo: red play badge + wordmark.
-                            // Square badge (no rounding).
-                            egui::Frame::default()
-                                .fill(Color32::from_rgb(255, 0, 51))
-                                .inner_margin(egui::Margin::symmetric(6, 3))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new("▶")
-                                            .color(Color32::WHITE)
-                                            .size(11.0)
-                                            .strong(),
-                                    );
-                                });
-                            ui.label(
-                                RichText::new("Rustube")
-                                    .size(17.0)
-                                    .strong()
-                                    .color(Color32::from_rgb(241, 241, 241)),
-                            );
-                        },
+                // Absolute slots (left group / centred pill / right group):
+                // the pill is centred on the panel rect itself, so it stays
+                // dead-centre at every window width. Flow-layout slots
+                // drifted it left (measured ~240px off-centre).
+                let avail = ui.available_rect_before_wrap();
+                let row_h = 38.0;
+                let (row, _) = ui.allocate_exact_size(
+                    egui::Vec2::new(avail.width(), row_h),
+                    egui::Sense::hover(),
+                );
+                let side_w = 260.0;
+                {
+                    let mut left = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(egui::Rect::from_min_size(
+                                row.min,
+                                egui::Vec2::new(side_w, row_h),
+                            ))
+                            .layout(Layout::left_to_right(Align::Center)),
                     );
-
-                    // Centered pill search (YouTube-style): input + attached button.
-                    // Middle slot is flanked by equal side slots, so centering
-                    // the pill inside it centres it in the window.
-                    let center_w = (total_w - side_w * 2.0).max(220.0);
-                    let search_w = (center_w * 0.92).clamp(180.0, 640.0);
-                    ui.add_space(((center_w - search_w) / 2.0).max(0.0));
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(search_w, 38.0),
-                        Layout::centered_and_justified(egui::Direction::LeftToRight),
-                        |ui| {
-                            egui::Frame::default()
-                                .fill(Color32::from_rgb(18, 18, 18))
-                                .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
-                                .corner_radius(egui::CornerRadius::same(5))
-                                .inner_margin(egui::Margin::symmetric(14, 5))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        let response = ui.add(
-                                            egui::TextEdit::singleline(&mut self.query)
-                                                .frame(false)
-                                                .hint_text("Search")
-                                                .desired_width(search_w - 130.0),
-                                        );
-                                        if response.lost_focus()
-                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                        {
-                                            submit = true;
-                                        }
-                                        if ui
-                                            .add(
-                                                egui::Button::new("🔍")
-                                                    .fill(Color32::from_rgb(34, 34, 34)),
-                                            )
-                                            .clicked()
-                                        {
-                                            submit = true;
-                                        }
-                                    });
-                                });
-                        },
+                    if left
+                        .add(
+                            egui::Button::new(RichText::new("☰").size(16.0))
+                                .fill(Color32::TRANSPARENT),
+                        )
+                        .clicked()
+                    {
+                        toggle_sidebar = true;
+                    }
+                    left.add_space(4.0);
+                    // Logo: red play badge + wordmark.
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(255, 0, 51))
+                        .inner_margin(egui::Margin::symmetric(6, 3))
+                        .show(&mut left, |ui| {
+                            ui.label(RichText::new("▶").color(Color32::WHITE).size(11.0).strong());
+                        });
+                    left.label(
+                        RichText::new("Rustube")
+                            .size(17.0)
+                            .strong()
+                            .color(Color32::from_rgb(241, 241, 241)),
                     );
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        // Avatar button -> Library.
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("F").strong())
-                                    .fill(Color32::from_rgb(39, 39, 39)),
-                            )
-                            .clicked()
-                        {
-                            go_library = true;
-                        }
-                        if ui
-                            .add(egui::Button::new("🔔").fill(Color32::TRANSPARENT))
-                            .clicked()
-                        {
-                            go_feed = true;
-                        }
-                    });
-                });
+                }
+                {
+                    let pill_w = (row.width() - side_w * 2.0).clamp(120.0, 640.0);
+                    let pill_rect =
+                        egui::Rect::from_center_size(row.center(), egui::Vec2::new(pill_w, row_h));
+                    let mut pill = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(pill_rect)
+                            .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
+                    );
+                    egui::Frame::default()
+                        .fill(Color32::from_rgb(18, 18, 18))
+                        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
+                        .corner_radius(egui::CornerRadius::same(3))
+                        .inner_margin(egui::Margin::symmetric(14, 5))
+                        .show(&mut pill, |ui| {
+                            ui.horizontal(|ui| {
+                                let response = ui.add(
+                                    egui::TextEdit::singleline(&mut self.query)
+                                        .frame(false)
+                                        .hint_text("Search")
+                                        .desired_width((pill_w - 84.0).max(60.0)),
+                                );
+                                if response.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                {
+                                    submit = true;
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new("🔍").fill(Color32::from_rgb(34, 34, 34)),
+                                    )
+                                    .clicked()
+                                {
+                                    submit = true;
+                                }
+                            });
+                        });
+                }
+                {
+                    let mut right = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(egui::Rect::from_min_size(
+                                egui::pos2(row.right() - side_w, row.top()),
+                                egui::Vec2::new(side_w, row_h),
+                            ))
+                            .layout(Layout::right_to_left(Align::Center)),
+                    );
+                    // Avatar button -> Library.
+                    if right
+                        .add(
+                            egui::Button::new(RichText::new("F").strong())
+                                .fill(Color32::from_rgb(39, 39, 39)),
+                        )
+                        .clicked()
+                    {
+                        go_library = true;
+                    }
+                    if right
+                        .add(egui::Button::new("🔔").fill(Color32::TRANSPARENT))
+                        .clicked()
+                    {
+                        go_feed = true;
+                    }
+                }
             });
         if toggle_sidebar {
             self.sidebar_collapsed = !self.sidebar_collapsed;
@@ -2250,7 +2282,7 @@ impl RustubeApp {
             );
             let painter = ui.painter().clone();
             if selected || response.hovered() {
-                painter.rect_filled(rect, egui::CornerRadius::same(5), fill);
+                painter.rect_filled(rect, egui::CornerRadius::same(3), fill);
             }
             let font = egui::FontId::proportional(13.0);
             let text_color = Color32::from_rgb(241, 241, 241);
@@ -2644,7 +2676,7 @@ impl RustubeApp {
                             } else {
                                 Color32::from_rgb(39, 39, 39)
                             })
-                            .corner_radius(egui::CornerRadius::same(5)),
+                            .corner_radius(egui::CornerRadius::same(3)),
                     )
                     .clicked()
                 };
@@ -2899,16 +2931,12 @@ impl RustubeApp {
         let mut open_id: Option<String> = None;
         let mut caption_pick: Option<String> = None;
         let mut load_comments_clicked = false;
+        let mut player_actions: Option<PlayerActions> = None;
 
         if ui.small_button("← Back").clicked() {
             back = true;
         }
         ui.add_space(6.0);
-        // Player toolbar at the top of the video, below the Back arrow
-        // (always present on Watch; disabled when nothing is playing).
-        // The bottom panel bar shows only while browsing other tabs.
-        Self::player_bar_frame().show(ui, |ui| self.draw_player_controls(ui));
-        ui.add_space(10.0);
         let avail = ui.available_width();
         let stacked = avail < 900.0;
         let left_w = if stacked { avail } else { avail * 0.67 };
@@ -2943,7 +2971,7 @@ impl RustubeApp {
                 let painter = ui.painter().clone();
                 painter.rect_filled(
                     rect,
-                    egui::CornerRadius::same(5),
+                    egui::CornerRadius::same(3),
                     Color32::from_rgb(31, 31, 31),
                 );
                 let player_texture = self
@@ -2976,7 +3004,7 @@ impl RustubeApp {
                         egui::Rect::from_center_size(rect.center(), egui::Vec2::new(360.0, 36.0));
                     painter.rect_filled(
                         label_rect,
-                        egui::CornerRadius::same(5),
+                        egui::CornerRadius::same(3),
                         Color32::from_black_alpha(180),
                     );
                     let galley = painter.layout_no_wrap(
@@ -3002,7 +3030,7 @@ impl RustubeApp {
                     } else {
                         Color32::from_rgb(39, 39, 39)
                     };
-                    painter.rect_filled(btn_rect, egui::CornerRadius::same(5), fill);
+                    painter.rect_filled(btn_rect, egui::CornerRadius::same(3), fill);
                     let galley = painter.layout_no_wrap(
                         "▶ Play".to_owned(),
                         egui::FontId::proportional(14.0),
@@ -3018,6 +3046,21 @@ impl RustubeApp {
                     }
                 }
 
+                {
+                    let embed_present = self.embed.is_some();
+                    let pip_active = self.pip;
+                    let perf_open = self.perf_open;
+                    let quality_open = self.quality_open;
+                    let acts = Self::draw_player_controls(
+                        self.player.as_mut(),
+                        embed_present,
+                        pip_active,
+                        perf_open,
+                        quality_open,
+                        ui,
+                    );
+                    player_actions = Some(acts);
+                }
                 ui.add_space(18.0);
                 ui.label(
                     RichText::new(display_title.as_str())
@@ -3085,7 +3128,7 @@ impl RustubeApp {
                             ui.add(
                                 egui::Button::new(RichText::new(label).size(12.0))
                                     .fill(Color32::from_rgb(39, 39, 39))
-                                    .corner_radius(egui::CornerRadius::same(5)),
+                                    .corner_radius(egui::CornerRadius::same(3)),
                             )
                             .clicked()
                         };
@@ -3105,7 +3148,7 @@ impl RustubeApp {
                 if !current.chapters.is_empty() || !current.caption_languages.is_empty() {
                     egui::Frame::default()
                         .fill(Color32::from_rgb(39, 39, 39))
-                        .corner_radius(egui::CornerRadius::same(5))
+                        .corner_radius(egui::CornerRadius::same(3))
                         .inner_margin(egui::Margin::symmetric(12, 10))
                         .show(ui, |ui| {
                             ui.set_width(left_w - 24.0);
@@ -3142,7 +3185,7 @@ impl RustubeApp {
                                         } else {
                                             Color32::from_rgb(56, 56, 56)
                                         })
-                                        .corner_radius(egui::CornerRadius::same(5));
+                                        .corner_radius(egui::CornerRadius::same(3));
                                         if ui.add(btn).clicked() {
                                             caption_pick = Some(lang.clone());
                                         }
@@ -3304,6 +3347,9 @@ impl RustubeApp {
         }
 
         self.video_rect = captured_rect;
+        if let Some(actions) = player_actions.take() {
+            self.apply_player_actions(ui.ctx(), actions);
+        }
         if load_comments_clicked {
             self.load_comments(&current);
         }
@@ -3879,6 +3925,55 @@ impl eframe::App for RustubeApp {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive_background_events(ctx);
+        // Embedded fullscreen: the app window itself goes fullscreen and
+        // only the video surface is drawn (mpv's own fullscreen property
+        // is a no-op for a --wid child). Esc (or playback stopping) exits.
+        let esc_exit = self
+            .embed
+            .as_ref()
+            .is_some_and(|e| e.take_fullscreen_exit());
+        if self.player_fullscreen
+            && (self.player.is_none()
+                || esc_exit
+                || ctx.input(|i| i.key_pressed(egui::Key::Escape)))
+        {
+            self.player_fullscreen = false;
+            if let Some(embed) = &self.embed {
+                embed.set_fullscreen_active(false);
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+        if self.player_fullscreen {
+            let mut captured: Option<(i32, i32, u32, u32)> = None;
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::default()
+                        .fill(Color32::BLACK)
+                        .inner_margin(egui::Margin::ZERO),
+                )
+                .show(ctx, |ui| {
+                    let rect = ui.available_rect_before_wrap();
+                    let ppi = self
+                        .embed
+                        .as_ref()
+                        .map(|e| e.parent_scale(rect.width()))
+                        .filter(|s| *s > 0.0)
+                        .unwrap_or_else(|| ui.ctx().pixels_per_point());
+                    let x = (rect.left() * ppi).floor() as i32;
+                    let y = (rect.top() * ppi).floor() as i32;
+                    let w = (rect.width() * ppi).floor().max(0.0) as u32;
+                    let h = (rect.height() * ppi).floor().max(0.0) as u32;
+                    captured = Some((x, y, w, h));
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::ZERO, Color32::BLACK);
+                });
+            self.video_rect = captured;
+            if let Some(embed) = &mut self.embed {
+                embed.sync(captured);
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(120));
+            return;
+        }
         // Pre-draw embed sync with last frame's player rect: during scroll
         // or resize the X11 child tracks the egui layout with no lag, so
         // it never sits over the title/text below the player area. The
