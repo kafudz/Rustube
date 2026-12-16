@@ -7,7 +7,7 @@ pkgver=0.2.0.r0.g0000000
 pkgrel=1
 pkgdesc='Native Rust YouTube client powered by yt-dlp and mpv'
 arch=('x86_64' 'aarch64')
-url='https://codeberg.org/kafudz/freetube-rs'
+url='https://github.com/kafudz/Rustube'
 license=('AGPL-3.0-or-later')
 depends=(
   'curl'

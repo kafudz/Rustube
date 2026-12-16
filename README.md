@@ -110,7 +110,7 @@ On first use, go to **Settings → Import legacy subscriptions & history**. The 
 ./test.sh   # cargo fmt --check, cargo test, cargo clippy -D warnings, release build
 ```
 
-CI is GitLab (`.gitlab-ci.yml`): fmt/test/clippy/release-build on every pipeline; tag pipelines additionally publish the binary to the generic package registry and create a GitLab Release.
+GitHub is the default remote. The GitLab mirror retains `.gitlab-ci.yml` (fmt/test/clippy/release-build on every pipeline; tag pipelines additionally publish the binary to the generic package registry and create a GitLab Release); there is no GitHub Actions workflow yet.
 
 ## Relationship to upstream FreeTube
 

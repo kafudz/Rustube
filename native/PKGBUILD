@@ -4,7 +4,7 @@ pkgver=0.2.0
 pkgrel=3
 pkgdesc='Native Rust YouTube client powered by yt-dlp'
 arch=('x86_64' 'aarch64')
-url='https://codeberg.org/kafudz/freetube-rs'
+url='https://github.com/kafudz/Rustube'
 license=('AGPL-3.0-or-later')
 depends=(
   'curl'
@@ -27,7 +27,7 @@ conflicts=('rustube-git')
 optdepends=('ttf-dejavu: DejaVu fallback font for sidebar icon glyphs')
 # Binary is already stripped by Cargo's release profile.
 options=('!strip' '!debug')
-source=("rustube::git+https://codeberg.org/kafudz/freetube-rs.git#tag=v${pkgver}")
+source=("rustube::git+https://github.com/kafudz/Rustube.git#tag=v${pkgver}")
 sha256sums=('SKIP')
 
 build() {
@@ -60,15 +60,12 @@ package() {
   local repo_dir="$srcdir/rustube"
   local native_dir="$repo_dir/native"
 
-  # Resolve the built binary, tolerating both target-dir layouts. The
-  # freetube-native fallbacks cover trees built before the Rustube rename.
+  # Resolve the built binary, tolerating both target-dir layouts.
   local binary=""
   local candidate
   for candidate in \
     "$srcdir/cargo-target/release/rustube" \
-    "$srcdir/rustube/native/target/release/rustube" \
-    "$srcdir/cargo-target/release/freetube-native" \
-    "$srcdir/rustube/native/target/release/freetube-native"; do
+    "$srcdir/rustube/native/target/release/rustube"; do
     if [[ -f "$candidate" ]]; then
       binary="$candidate"
       break
