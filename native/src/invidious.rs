@@ -105,25 +105,38 @@ pub fn search(instance: &str, query: &str, limit: usize) -> Result<Vec<Video>> {
     Ok(videos)
 }
 
-/// Default region for music trending (ISO country code).
-pub const MUSIC_REGION: &str = "US";
+/// Default region for category trending (ISO country code).
+pub const DEFAULT_REGION: &str = "US";
 
-fn music_url(base: &str, region: &str) -> String {
+fn category_url(base: &str, kind: &str, region: &str) -> String {
     format!(
-        "{base}/api/v1/trending?type=music&region={region}&fields={}",
+        "{base}/api/v1/trending?type={kind}&region={region}&fields={}",
         fields()
     )
 }
 
-/// Trending music videos from an instance
-/// (`/api/v1/trending?type=music&region=US`).
-pub fn music(instance: &str, limit: usize) -> Result<Vec<Video>> {
+fn category(instance: &str, kind: &str, limit: usize) -> Result<Vec<Video>> {
     let base = normalize_instance(instance)?;
-    let url = music_url(&base, MUSIC_REGION);
+    let url = category_url(&base, kind, DEFAULT_REGION);
     let value = get_json(&url)?;
     let mut videos = parse_search_response(&value);
     videos.truncate(limit.clamp(1, 50));
     Ok(videos)
+}
+
+/// Trending music videos (`type=music&region=US`).
+pub fn music(instance: &str, limit: usize) -> Result<Vec<Video>> {
+    category(instance, "music", limit)
+}
+
+/// Trending gaming videos (`type=gaming&region=US`).
+pub fn gaming(instance: &str, limit: usize) -> Result<Vec<Video>> {
+    category(instance, "gaming", limit)
+}
+
+/// Trending movie videos (`type=movies&region=US`).
+pub fn movies(instance: &str, limit: usize) -> Result<Vec<Video>> {
+    category(instance, "movies", limit)
 }
 
 pub fn channel_videos(instance: &str, channel_id: &str, limit: usize) -> Result<Vec<Video>> {
@@ -158,17 +171,22 @@ fn urlencoding(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        music_url, normalize_instance, parse_channel_response, parse_search_response, MUSIC_REGION,
+        category_url, normalize_instance, parse_channel_response, parse_search_response,
+        DEFAULT_REGION,
     };
 
     #[test]
-    fn music_defaults_to_us_region() {
-        let url = music_url("https://inv.example.org", MUSIC_REGION);
-        assert_eq!(MUSIC_REGION, "US");
-        assert!(
-            url.starts_with("https://inv.example.org/api/v1/trending?type=music&region=US&"),
-            "{url}"
-        );
+    fn category_urls_use_kind_and_us_region() {
+        assert_eq!(DEFAULT_REGION, "US");
+        for kind in ["music", "gaming", "movies"] {
+            let url = category_url("https://inv.example.org", kind, DEFAULT_REGION);
+            assert!(
+                url.starts_with(&format!(
+                    "https://inv.example.org/api/v1/trending?type={kind}&region=US&"
+                )),
+                "{url}"
+            );
+        }
     }
 
     #[test]

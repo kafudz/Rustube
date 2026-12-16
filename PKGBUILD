@@ -26,7 +26,8 @@ depends=(
 )
 makedepends=('cargo' 'git')
 provides=('rustube')
-optdepends=('ttf-dejavu: DejaVu fallback font for sidebar icon glyphs')
+optdepends=('noto-fonts: default UI font'
+            'ttf-dejavu: fallback font for sidebar icon glyphs')
 conflicts=('rustube')
 # The Cargo release profile already strips the binary.
 options=('!strip' '!debug')

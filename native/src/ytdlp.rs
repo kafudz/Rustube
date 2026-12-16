@@ -393,21 +393,16 @@ impl YtDlp {
         Ok(entries_to_videos(dump.entries))
     }
 
-    /// YouTube Music default feed: merged US music searches via yt-dlp
-    /// (YouTube removed its trending pages and yt-dlp has no working
-    /// music-home extractor), deduped by video id. Region US via
-    /// geo-bypass.
-    pub fn music(&self, limit: usize) -> Result<Vec<Video>> {
+    /// Merged, deduped US category searches via yt-dlp (YouTube
+    /// removed its trending/music-home pages and this yt-dlp build
+    /// has no ytmsearch, so search is the remaining path).
+    fn merged_search(&self, queries: &[&str], limit: usize) -> Result<Vec<Video>> {
         let limit = limit.clamp(1, 50);
-        let per = (limit / 3).max(1);
+        let per = (limit / queries.len().max(1)).max(1);
         let mut merged: Vec<Video> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut last_err: Option<anyhow::Error> = None;
-        for query in [
-            "top music videos",
-            "billboard hot 100",
-            "trending songs USA",
-        ] {
+        for query in queries {
             match self.search_inner(query, per, None, Some("US")) {
                 Ok(vids) => {
                     for v in vids {
@@ -429,6 +424,38 @@ impl YtDlp {
             }
         }
         Ok(merged)
+    }
+
+    /// YouTube Music default feed (US searches, merged).
+    pub fn music(&self, limit: usize) -> Result<Vec<Video>> {
+        self.merged_search(
+            &[
+                "top music videos",
+                "billboard hot 100",
+                "trending songs USA",
+            ],
+            limit,
+        )
+    }
+
+    /// YouTube Gaming default feed (US searches, merged).
+    pub fn gaming(&self, limit: usize) -> Result<Vec<Video>> {
+        self.merged_search(
+            &[
+                "top gaming videos",
+                "trending video games",
+                "new game trailers",
+            ],
+            limit,
+        )
+    }
+
+    /// YouTube Movies default feed (US searches, merged).
+    pub fn movies(&self, limit: usize) -> Result<Vec<Video>> {
+        self.merged_search(
+            &["official movie trailers", "top movies", "trending movies"],
+            limit,
+        )
     }
 
     /// Latest videos from a channel page, via one flat yt-dlp invocation

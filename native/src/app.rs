@@ -21,6 +21,8 @@ use std::{
 enum Tab {
     Search,
     Music,
+    Gaming,
+    Movies,
     Feed,
     Playlists,
     History,
@@ -371,6 +373,40 @@ fn draw_video_card(
     clicked
 }
 
+/// Shared state for a category-browse feed tab (Music/Gaming/Movies).
+#[derive(Default)]
+struct CategoryFeed {
+    videos: Vec<Video>,
+    loading: bool,
+    tried: bool,
+    error: Option<String>,
+    receiver: Option<Receiver<Result<Vec<Video>, String>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CategoryKind {
+    Music,
+    Gaming,
+    Movies,
+}
+
+impl CategoryKind {
+    fn title(self) -> &'static str {
+        match self {
+            CategoryKind::Music => "YouTube Music",
+            CategoryKind::Gaming => "YouTube Gaming",
+            CategoryKind::Movies => "YouTube Movies",
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            CategoryKind::Music => "music",
+            CategoryKind::Gaming => "gaming",
+            CategoryKind::Movies => "movies",
+        }
+    }
+}
+
 pub struct RustubeApp {
     ytdlp: YtDlp,
     yt_dlp_version: Option<String>,
@@ -464,11 +500,9 @@ pub struct RustubeApp {
     rename_text: String,
     delete_confirm: Option<String>,
     invidious_instance_edit: String,
-    music_videos: Vec<Video>,
-    music_loading: bool,
-    music_tried: bool,
-    music_error: Option<String>,
-    music_receiver: Option<Receiver<Result<Vec<Video>, String>>>,
+    music_feed: CategoryFeed,
+    gaming_feed: CategoryFeed,
+    movies_feed: CategoryFeed,
     history_confirm_clear: bool,
     quality_open: bool,
     perf_open: bool,
@@ -570,26 +604,79 @@ impl RustubeApp {
         visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(3);
         visuals.widgets.active.corner_radius = egui::CornerRadius::same(3);
         cc.egui_ctx.set_visuals(visuals);
-        // Fallback font for icon glyphs (⌂ ▦ ↓ ▤ …) the bundled default
-        // font lacks. System DejaVu is present on Linux; silently skipped
-        // elsewhere (packaged font would be needed for other platforms).
+        // Default font: Noto Sans (noto-fonts package) when present,
+        // first in the proportional family; DejaVu remains as fallback
+        // for icon glyphs (⌂ ▦ ♫ …) Noto may lack. Silently skipped
+        // where the files are absent.
         {
             let mut fonts = egui::FontDefinitions::default();
-            for (name, path) in [
-                ("dejavu", "/usr/share/fonts/TTF/DejaVuSans.ttf"),
-                ("dejavu-bold", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
-            ] {
-                if let Ok(bytes) = std::fs::read(path) {
-                    fonts.font_data.insert(
-                        name.into(),
-                        std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-                    );
-                    fonts
-                        .families
-                        .entry(egui::FontFamily::Proportional)
-                        .or_default()
-                        .push(name.into());
-                }
+            let load_into =
+                |fonts: &mut egui::FontDefinitions, name: &str, paths: &[&str]| -> bool {
+                    for path in paths {
+                        if let Ok(bytes) = std::fs::read(path) {
+                            fonts.font_data.insert(
+                                name.into(),
+                                std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                            );
+                            return true;
+                        }
+                    }
+                    false
+                };
+            let noto = load_into(
+                &mut fonts,
+                "noto",
+                &[
+                    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                    "/usr/share/fonts/TTF/NotoSans-Regular.ttf",
+                ],
+            );
+            let noto_bold = load_into(
+                &mut fonts,
+                "noto-bold",
+                &[
+                    "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+                    "/usr/share/fonts/TTF/NotoSans-Bold.ttf",
+                ],
+            );
+            let dejavu = load_into(
+                &mut fonts,
+                "dejavu",
+                &["/usr/share/fonts/TTF/DejaVuSans.ttf"],
+            );
+            let dejavu_bold = load_into(
+                &mut fonts,
+                "dejavu-bold",
+                &["/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"],
+            );
+            let noto_mono = load_into(
+                &mut fonts,
+                "noto-mono",
+                &[
+                    "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+                    "/usr/share/fonts/TTF/NotoSansMono-Regular.ttf",
+                ],
+            );
+            let _ = (noto_bold, dejavu_bold);
+            let family = fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default();
+            if noto {
+                family.insert(0, "noto".into());
+            }
+            if dejavu {
+                family.push("dejavu".into());
+            }
+            if dejavu_bold {
+                family.push("dejavu-bold".into());
+            }
+            if noto_mono {
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Monospace)
+                    .or_default()
+                    .insert(0, "noto-mono".into());
             }
             cc.egui_ctx.set_fonts(fonts);
         }
@@ -702,11 +789,9 @@ impl RustubeApp {
             rename_text: String::new(),
             delete_confirm: None,
             invidious_instance_edit,
-            music_videos: Vec::new(),
-            music_loading: false,
-            music_tried: false,
-            music_error: None,
-            music_receiver: None,
+            music_feed: CategoryFeed::default(),
+            gaming_feed: CategoryFeed::default(),
+            movies_feed: CategoryFeed::default(),
             history_confirm_clear: false,
             quality_open: false,
             perf_open: false,
@@ -1507,24 +1592,42 @@ impl RustubeApp {
             }
         }
 
-        if let Some(receiver) = &self.music_receiver {
-            match receiver.try_recv() {
-                Ok(Ok(videos)) => {
-                    self.music_receiver = None;
-                    self.music_loading = false;
-                    self.status_message = format!("Loaded {} music videos", videos.len());
-                    self.music_videos = videos;
-                }
-                Ok(Err(error)) => {
-                    self.music_receiver = None;
-                    self.music_loading = false;
-                    self.music_error = Some(error.clone());
-                    self.error_message = Some(error);
-                }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => {
-                    self.music_receiver = None;
-                    self.music_loading = false;
+        for kind in [
+            CategoryKind::Music,
+            CategoryKind::Gaming,
+            CategoryKind::Movies,
+        ] {
+            let polled = {
+                let feed = self.feed_mut(kind);
+                feed.receiver.as_ref().map(Receiver::try_recv)
+            };
+            if let Some(result) = polled {
+                match result {
+                    Ok(Ok(videos)) => {
+                        let count = videos.len();
+                        {
+                            let feed = self.feed_mut(kind);
+                            feed.receiver = None;
+                            feed.loading = false;
+                            feed.videos = videos;
+                        }
+                        self.status_message = format!("Loaded {} {} videos", count, kind.label());
+                    }
+                    Ok(Err(error)) => {
+                        {
+                            let feed = self.feed_mut(kind);
+                            feed.receiver = None;
+                            feed.loading = false;
+                            feed.error = Some(error.clone());
+                        }
+                        self.error_message = Some(error);
+                    }
+                    Err(TryRecvError::Empty) => {}
+                    Err(TryRecvError::Disconnected) => {
+                        let feed = self.feed_mut(kind);
+                        feed.receiver = None;
+                        feed.loading = false;
+                    }
                 }
             }
         }
@@ -2542,6 +2645,8 @@ impl RustubeApp {
                 ui.vertical(|ui| {
                     self.sidebar_item(ui, collapsed, Tab::Search, "⌂", "Home");
                     self.sidebar_item(ui, collapsed, Tab::Music, "♫", "Music");
+                    self.sidebar_item(ui, collapsed, Tab::Gaming, "🎮", "Gaming");
+                    self.sidebar_item(ui, collapsed, Tab::Movies, "🎬", "Movies");
                     self.sidebar_item(ui, collapsed, Tab::Feed, "▦", "Subscriptions");
                     self.sidebar_item(ui, collapsed, Tab::Playlists, "≣", "Playlists");
                     self.sidebar_item(ui, collapsed, Tab::History, "◷", "History");
@@ -2785,8 +2890,16 @@ impl RustubeApp {
         });
     }
 
-    fn start_music(&mut self) {
-        if self.music_loading {
+    fn feed_mut(&mut self, kind: CategoryKind) -> &mut CategoryFeed {
+        match kind {
+            CategoryKind::Music => &mut self.music_feed,
+            CategoryKind::Gaming => &mut self.gaming_feed,
+            CategoryKind::Movies => &mut self.movies_feed,
+        }
+    }
+
+    fn start_category(&mut self, kind: CategoryKind) {
+        if self.feed_mut(kind).loading {
             return;
         }
         let (sender, receiver) = mpsc::channel();
@@ -2795,52 +2908,73 @@ impl RustubeApp {
             .settings
             .invidious_enabled
             .then(|| self.settings.invidious_instance.clone());
-        self.music_error = None;
+        self.feed_mut(kind).error = None;
         self.workers.spawn(move || {
             let result = match &invidious {
-                Some(instance) => crate::invidious::music(instance, 24),
-                None => ytdlp.music(24),
+                Some(instance) => match kind {
+                    CategoryKind::Music => crate::invidious::music(instance, 24),
+                    CategoryKind::Gaming => crate::invidious::gaming(instance, 24),
+                    CategoryKind::Movies => crate::invidious::movies(instance, 24),
+                },
+                None => match kind {
+                    CategoryKind::Music => ytdlp.music(24),
+                    CategoryKind::Gaming => ytdlp.gaming(24),
+                    CategoryKind::Movies => ytdlp.movies(24),
+                },
             }
             .map_err(|e| e.to_string());
             let _ = sender.send(result);
         });
-        self.music_receiver = Some(receiver);
-        self.music_loading = true;
-        self.music_tried = true;
-        self.status_message = "Loading music…".to_owned();
+        let feed = self.feed_mut(kind);
+        feed.receiver = Some(receiver);
+        feed.loading = true;
+        feed.tried = true;
+        self.status_message = format!("Loading {}…", kind.label());
     }
 
-    fn draw_music(&mut self, ui: &mut egui::Ui) {
-        if !self.music_tried && !self.music_loading {
-            self.start_music();
+    fn draw_category(&mut self, ui: &mut egui::Ui, kind: CategoryKind) {
+        let (tried, loading) = {
+            let feed = self.feed_mut(kind);
+            (feed.tried, feed.loading)
+        };
+        if !tried && !loading {
+            self.start_category(kind);
         }
         ui.label(
-            RichText::new("YouTube Music")
+            RichText::new(kind.title())
                 .size(16.0)
                 .strong()
                 .color(Color32::from_rgb(241, 241, 241)),
         );
         ui.horizontal(|ui| {
+            let loading_now = self.feed_mut(kind).loading;
             if ui
-                .add_enabled(!self.music_loading, egui::Button::new("↻ Refresh"))
+                .add_enabled(!loading_now, egui::Button::new("↻ Refresh"))
                 .clicked()
             {
-                self.start_music();
+                self.start_category(kind);
             }
-            if self.music_loading {
+            if loading_now {
                 ui.spinner();
             }
         });
         ui.add_space(10.0);
-        if self.music_videos.is_empty() && !self.music_loading {
-            if let Some(error) = &self.music_error {
+        let (empty, loading_now, error) = {
+            let feed = self.feed_mut(kind);
+            (feed.videos.is_empty(), feed.loading, feed.error.clone())
+        };
+        if empty && !loading_now {
+            if let Some(error) = error {
                 ui.label(
-                    RichText::new(format!("Could not load music: {error}"))
+                    RichText::new(format!("Could not load {}: {error}", kind.label()))
                         .color(Color32::from_rgb(240, 120, 110)),
                 );
                 ui.label(
-                    RichText::new("Music loads from YouTube Music search (US) by default, or via a configured Invidious instance (Settings → type=music, region US). Retry if the network hiccups.")
-                        .color(Color32::from_gray(160)),
+                    RichText::new(format!(
+                        "{} loads from YouTube search (US) by default, or via a configured Invidious instance (Settings → type={}, region US). Retry if the network hiccups.",
+                        kind.title(), kind.label()
+                    ))
+                    .color(Color32::from_gray(160)),
                 );
             } else {
                 ui.label(
@@ -2850,7 +2984,7 @@ impl RustubeApp {
             }
             return;
         }
-        let snapshot = self.music_videos.clone();
+        let snapshot = self.feed_mut(kind).videos.clone();
         self.queue_thumbnails(ui.ctx(), &snapshot);
         if let Some(video) = self.draw_video_grid(ui, &snapshot) {
             self.open_watch(video, snapshot);
@@ -4418,7 +4552,9 @@ impl eframe::App for RustubeApp {
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| match self.current_tab {
                         Tab::Search => self.draw_search(ui),
-                        Tab::Music => self.draw_music(ui),
+                        Tab::Music => self.draw_category(ui, CategoryKind::Music),
+                        Tab::Gaming => self.draw_category(ui, CategoryKind::Gaming),
+                        Tab::Movies => self.draw_category(ui, CategoryKind::Movies),
                         Tab::Feed => self.draw_feed(ui),
                         Tab::Playlists => self.draw_playlists(ui),
                         Tab::History => self.draw_history(ui),
@@ -4466,7 +4602,9 @@ impl eframe::App for RustubeApp {
 
         if !self.version_checked
             || self.busy
-            || self.music_loading
+            || self.music_feed.loading
+            || self.gaming_feed.loading
+            || self.movies_feed.loading
             || self.player.is_some()
             || self.import_receiver.is_some()
             || self.screenshot_receiver.is_some()
