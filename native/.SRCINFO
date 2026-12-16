@@ -23,6 +23,7 @@ pkgbase = rustube
 	depends = wayland
 	depends = yt-dlp
 	optdepends = noto-fonts: default UI font
+	optdepends = noto-fonts-cjk: CJK fallback font (second loaded)
 	optdepends = ttf-dejavu: fallback font for sidebar icon glyphs
 	provides = rustube-git
 	conflicts = rustube-git

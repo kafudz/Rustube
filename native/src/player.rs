@@ -607,12 +607,12 @@ impl X11Embed {
                             let lh = left_w * 9.0 / 16.0;
                             // Same calibrated conversion as the capture
                             // site, then clamp inside the parent.
-                            let x = ((lx * basis.ppp).floor() as i32 + 1).clamp(0, size.0 as i32);
-                            let y = ((ly * basis.ppp).floor() as i32 + 1).clamp(0, size.1 as i32);
+                            let x = ((lx * basis.ppp).round() as i32).clamp(0, size.0 as i32);
+                            let y = ((ly * basis.ppp).round() as i32).clamp(0, size.1 as i32);
                             let right =
-                                (((lx + left_w) * basis.ppp).ceil() as i32 - 1).min(size.0 as i32);
+                                (((lx + left_w) * basis.ppp).round() as i32).min(size.0 as i32);
                             let bottom =
-                                (((ly + lh) * basis.ppp).ceil() as i32 - 1).min(size.1 as i32);
+                                (((ly + lh) * basis.ppp).round() as i32).min(size.1 as i32);
                             let cw = ((right - x).max(0) as u32).max(1);
                             let ch = ((bottom - y).max(0) as u32).max(1);
                             let aux = ConfigureWindowAux::new().x(x).y(y).width(cw).height(ch);
@@ -749,25 +749,6 @@ impl X11Embed {
             0u32,
         );
         let _ = self.conn.flush();
-    }
-
-    /// Physical/logical scale of the parent window, measured from X11
-    /// geometry (parent physical width ÷ egui logical width). This is
-    /// authoritative where `pixels_per_point()` can disagree with the
-    /// actual X11 pixel scale (observed: reports 1.25 on a 1.0 display,
-    /// which made the embed overshoot its rect and cover text below).
-    pub fn parent_scale(&self, logical_width: f32) -> f32 {
-        use x11rb::protocol::xproto::ConnectionExt as _;
-        if logical_width <= 0.0 {
-            return 1.0;
-        }
-        match self.conn.get_geometry(self.parent) {
-            Ok(reply) => match reply.reply() {
-                Ok(geom) if geom.width > 0 => geom.width as f32 / logical_width,
-                _ => 1.0,
-            },
-            Err(_) => 1.0,
-        }
     }
 
     fn parent_size(&self) -> Option<(u32, u32)> {

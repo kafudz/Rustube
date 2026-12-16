@@ -631,6 +631,24 @@ impl RustubeApp {
                     "/usr/share/fonts/TTF/NotoSans-Regular.ttf",
                 ],
             );
+            let noto_cjk = load_into(
+                &mut fonts,
+                "noto-cjk",
+                &[
+                    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+                    "/usr/share/fonts/noto/NotoSansCJK-Regular.ttc",
+                    "/usr/share/fonts/TTF/NotoSansCJK-Regular.ttc",
+                ],
+            );
+            let noto_cjk_bold = load_into(
+                &mut fonts,
+                "noto-cjk-bold",
+                &[
+                    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+                    "/usr/share/fonts/noto/NotoSansCJK-Bold.ttc",
+                    "/usr/share/fonts/TTF/NotoSansCJK-Bold.ttc",
+                ],
+            );
             let noto_bold = load_into(
                 &mut fonts,
                 "noto-bold",
@@ -657,13 +675,16 @@ impl RustubeApp {
                     "/usr/share/fonts/TTF/NotoSansMono-Regular.ttf",
                 ],
             );
-            let _ = (noto_bold, dejavu_bold);
+            let _ = (noto_bold, noto_cjk_bold, dejavu_bold);
             let family = fonts
                 .families
                 .entry(egui::FontFamily::Proportional)
                 .or_default();
             if noto {
                 family.insert(0, "noto".into());
+            }
+            if noto_cjk {
+                family.insert(if noto { 1 } else { 0 }, "noto-cjk".into());
             }
             if dejavu {
                 family.push("dejavu".into());
@@ -3439,15 +3460,15 @@ impl RustubeApp {
                     // Floor/ceil edges (not round): the child covers
                     // exactly the painted pixels — no gap, no spill.
                     let ppi = ui.ctx().pixels_per_point();
-                    // Flush with the painted rect: floor/ceil edges are
-                    // inset by the painter's AA fringe (measured: flush
-                    // conversion overshoots 1px on left/right/bottom,
-                    // top is exact), so calibrate per-edge to land
-                    // exactly on the painted bounds.
-                    let left = (rect.left() * ppi).floor() as i32 + 1;
-                    let top = (rect.top() * ppi).floor() as i32 + 1;
-                    let right = (rect.right() * ppi).ceil() as i32 - 1;
-                    let bottom = (rect.bottom() * ppi).ceil() as i32 - 1;
+                    // Rounded edges: nearest device pixel per edge.
+                    // Painted coverage spans floor..ceil of the same
+                    // products, so rounding can never place the embed
+                    // outside the painted rect at any size/position
+                    // (max error 0.5px, within the painter AA fringe).
+                    let left = (rect.left() * ppi).round() as i32;
+                    let top = (rect.top() * ppi).round() as i32;
+                    let right = (rect.right() * ppi).round() as i32;
+                    let bottom = (rect.bottom() * ppi).round() as i32;
                     let w = (right - left).max(0) as u32;
                     let h = (bottom - top).max(0) as u32;
                     captured_rect = Some((left, top, w, h));
@@ -4468,16 +4489,13 @@ impl eframe::App for RustubeApp {
                 )
                 .show(ctx, |ui| {
                     let rect = ui.available_rect_before_wrap();
-                    let ppi = self
-                        .embed
-                        .as_ref()
-                        .map(|e| e.parent_scale(rect.width()))
-                        .filter(|s| *s > 0.0)
-                        .unwrap_or_else(|| ui.ctx().pixels_per_point());
-                    let x = (rect.left() * ppi).floor() as i32;
-                    let y = (rect.top() * ppi).floor() as i32;
-                    let w = (rect.width() * ppi).floor().max(0.0) as u32;
-                    let h = (rect.height() * ppi).floor().max(0.0) as u32;
+                    let ppi = ui.ctx().pixels_per_point();
+                    let x = (rect.left() * ppi).round() as i32;
+                    let y = (rect.top() * ppi).round() as i32;
+                    let right = (rect.right() * ppi).round() as i32;
+                    let bottom = (rect.bottom() * ppi).round() as i32;
+                    let w = (right - x).max(0) as u32;
+                    let h = (bottom - y).max(0) as u32;
                     captured = Some((x, y, w, h));
                     ui.painter()
                         .rect_filled(rect, egui::CornerRadius::ZERO, Color32::BLACK);
