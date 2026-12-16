@@ -1979,6 +1979,20 @@ impl RustubeApp {
         }
     }
 
+    /// Exit PiP mode: re-embed the video and show the Watch page.
+    /// Used by the Home sidebar item and the Q keybind.
+    fn close_pip(&mut self) {
+        if !self.pip {
+            return;
+        }
+        if let Some(embed) = &mut self.embed {
+            embed.set_pip(false);
+        }
+        self.pip = false;
+        self.current_tab = Tab::Watch;
+        self.prev_tab = Tab::Watch;
+    }
+
     fn apply_player_actions(&mut self, ctx: &egui::Context, actions: PlayerActions) {
         if actions.perf_toggle {
             self.perf_open = !self.perf_open;
@@ -2144,7 +2158,7 @@ impl RustubeApp {
                     );
                 }
                 {
-                    let pill_w = (row.width() - side_w * 2.0).clamp(120.0, 640.0);
+                    let pill_w = (row.width() - side_w * 2.0).clamp(120.0, 440.0);
                     let pill_rect =
                         egui::Rect::from_center_size(row.center(), egui::Vec2::new(pill_w, row_h));
                     let mut pill = ui.new_child(
@@ -2156,14 +2170,14 @@ impl RustubeApp {
                         .fill(Color32::from_rgb(18, 18, 18))
                         .stroke(Stroke::new(1.0_f32, Color32::from_rgb(48, 48, 48)))
                         .corner_radius(egui::CornerRadius::same(3))
-                        .inner_margin(egui::Margin::symmetric(14, 5))
+                        .inner_margin(egui::Margin::symmetric(10, 4))
                         .show(&mut pill, |ui| {
                             ui.horizontal(|ui| {
                                 let response = ui.add(
                                     egui::TextEdit::singleline(&mut self.query)
                                         .frame(false)
                                         .hint_text("Search")
-                                        .desired_width((pill_w - 84.0).max(60.0)),
+                                        .desired_width((pill_w - 68.0).max(60.0)),
                                 );
                                 if response.lost_focus()
                                     && ui.input(|i| i.key_pressed(egui::Key::Enter))
@@ -2344,6 +2358,14 @@ impl RustubeApp {
             response.clicked()
         };
         if clicked {
+            // Clicking Home while a video is playing in PiP goes back
+            // to the playing player (Watch tab; the tab-transition logic
+            // in update() re-embeds the floating window) instead of the
+            // Home feed.
+            if tab == Tab::Search && self.pip && self.player.is_some() {
+                self.close_pip();
+                return;
+            }
             self.current_tab = tab;
             if tab == Tab::Search {
                 self.searched = false;
@@ -2999,11 +3021,13 @@ impl RustubeApp {
                         .map(|e| e.parent_scale(ui.ctx().screen_rect().width()))
                         .filter(|s| *s > 0.0)
                         .unwrap_or_else(|| ui.ctx().pixels_per_point());
-                    let x = (rect.left() * ppi).floor() as i32;
-                    let y = (rect.top() * ppi).floor() as i32;
-                    let w = (rect.width() * ppi).floor().max(0.0) as u32;
-                    let h = (rect.height() * ppi).floor().max(0.0) as u32;
-                    captured_rect = Some((x + 1, y + 1, w.saturating_sub(2), h.saturating_sub(2)));
+                    let left = (rect.left() * ppi).floor() as i32 + 1;
+                    let top = (rect.top() * ppi).floor() as i32 + 1;
+                    let right = (rect.right() * ppi).floor() as i32 - 1;
+                    let bottom = (rect.bottom() * ppi).floor() as i32 - 1;
+                    let w = (right - left).max(0) as u32;
+                    let h = (bottom - top).max(0) as u32;
+                    captured_rect = Some((left, top, w, h));
                 }
                 let painter = ui.painter().clone();
                 painter.rect_filled(
@@ -3981,6 +4005,19 @@ impl eframe::App for RustubeApp {
                 embed.set_fullscreen_active(false);
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        }
+        // Q closes PiP (re-embeds + shows Watch). Checked via egui input
+        // and via the listener thread's keymap poll (works even when the
+        // mpv child holds keyboard focus); both are suppressed while a
+        // text field (search box) has focus so typing "q" is safe.
+        let text_focused = ctx.memory(|m| m.focused().is_some());
+        if let Some(embed) = &self.embed {
+            embed.set_q_poll_enabled(!text_focused);
+        }
+        let pip_close = self.embed.as_ref().is_some_and(|e| e.take_pip_close());
+        if self.pip && (pip_close || (!text_focused && ctx.input(|i| i.key_pressed(egui::Key::Q))))
+        {
+            self.close_pip();
         }
         if self.player_fullscreen {
             let mut captured: Option<(i32, i32, u32, u32)> = None;

@@ -255,6 +255,11 @@ struct EmbedShared {
     in_fullscreen: std::sync::atomic::AtomicBool,
     /// Esc pressed while fullscreen (consumed by the UI thread).
     exit_requested: std::sync::atomic::AtomicBool,
+    /// 'q' pressed while PiP active (consumed by the UI thread).
+    pip_close_requested: std::sync::atomic::AtomicBool,
+    /// UI thread allows Q polling (false while a text field has focus,
+    /// so typing "q" in search doesn't close PiP).
+    q_poll_enabled: std::sync::atomic::AtomicBool,
 }
 
 pub struct X11Embed {
@@ -323,6 +328,8 @@ impl X11Embed {
             alive: std::sync::atomic::AtomicBool::new(true),
             in_fullscreen: std::sync::atomic::AtomicBool::new(false),
             exit_requested: std::sync::atomic::AtomicBool::new(false),
+            pip_close_requested: std::sync::atomic::AtomicBool::new(false),
+            q_poll_enabled: std::sync::atomic::AtomicBool::new(false),
         });
         // Resize-tracking thread: egui only repaints on its own frames,
         // and some WMs deliver a stream of parent ConfigureNotify events
@@ -387,6 +394,16 @@ impl X11Embed {
                         Err(_) => None,
                     }
                 });
+                let q_keycode: Option<u8> = (8u16..=255).find_map(|kc| {
+                    let kc = kc as u8;
+                    match conn.get_keyboard_mapping(kc, 1) {
+                        Ok(cookie) => match cookie.reply() {
+                            Ok(map) if map.keysyms.contains(&0x71) => Some(kc),
+                            _ => None,
+                        },
+                        Err(_) => None,
+                    }
+                });
                 let mut last_size: Option<(u16, u16)> = None;
                 let mut poll_button_down = false;
                 while shared.alive.load(Relaxed) {
@@ -409,6 +426,18 @@ impl X11Embed {
                     // QueryPointer reports physical pointer position and
                     // button state regardless of shapes, masks, focus, or
                     // grabs, so drags work everywhere.
+                    if shared.pip.load(Relaxed) && shared.q_poll_enabled.load(Relaxed) {
+                        if let Some(kc) = q_keycode {
+                            if let Ok(cookie) = conn.query_keymap() {
+                                if let Ok(reply) = cookie.reply() {
+                                    let byte = reply.keys[(kc / 8) as usize];
+                                    if byte & (1 << (kc % 8)) != 0 {
+                                        shared.pip_close_requested.store(true, Relaxed);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if shared.pip.load(Relaxed) {
                         if let Ok(cookie) = conn.query_pointer(root) {
                             if let Ok(reply) = cookie.reply() {
@@ -528,12 +557,21 @@ impl X11Embed {
                             // the toolbar) or shrink it.
                             let s = size.0 as f32 / pw as f32;
                             let x = ((x0 as f32 * s).floor() as i32).clamp(0, size.0 as i32);
-                            let cw = ((w0 as f32 * s).floor() as u32)
-                                .min((size.0 as i32 - x).max(0) as u32)
+                            // Cap by the scaled basis right/bottom edges
+                            // (inset already applied at sync time), so a
+                            // layout switch mid-drag (sidebar collapse,
+                            // stacked<->side-by-side) can never push the
+                            // video past the allocated rect's right or
+                            // bottom edge until the next frame sync.
+                            let right =
+                                (((x0 + w0 as i32) as f32 * s).floor() as i32).min(size.0 as i32);
+                            let cw = ((right - x).max(0) as u32)
+                                .min((w0 as f32 * s).floor() as u32)
                                 .max(1);
                             let y = y0.clamp(0, size.1 as i32);
-                            let ch = ((h0 as f32 * s).floor() as u32)
-                                .min((size.1 as i32 - y).max(0) as u32)
+                            let bottom = (y0 + (h0 as f32 * s).floor() as i32).min(size.1 as i32);
+                            let ch = ((bottom - y).max(0) as u32)
+                                .min((h0 as f32 * s).floor() as u32)
                                 .max(1);
                             let aux = ConfigureWindowAux::new().x(x).y(y).width(cw).height(ch);
                             let _ = conn.configure_window(child, &aux);
@@ -576,6 +614,20 @@ impl X11Embed {
                 .exit_requested
                 .store(false, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    /// Enable/disable 'q' polling (disabled while typing in a text field).
+    pub fn set_q_poll_enabled(&self, on: bool) {
+        self.shared
+            .q_poll_enabled
+            .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Consume a pending Q-close-PiP request from the listener thread.
+    pub fn take_pip_close(&self) -> bool {
+        self.shared
+            .pip_close_requested
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Consume a pending Esc-exit request from the listener thread.
