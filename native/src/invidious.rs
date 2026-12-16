@@ -105,12 +105,22 @@ pub fn search(instance: &str, query: &str, limit: usize) -> Result<Vec<Video>> {
     Ok(videos)
 }
 
-/// Trending videos from an instance (`/api/v1/trending`). YouTube removed
-/// its own `/feed/trending` page (it now redirects home), so this is the
-/// reliable path when a working instance is configured.
+/// Default region for trending (ISO country code).
+pub const TRENDING_REGION: &str = "US";
+
+fn trending_url(base: &str, region: &str) -> String {
+    format!(
+        "{base}/api/v1/trending?type=default&region={region}&fields={}",
+        fields()
+    )
+}
+
+/// Trending videos from an instance (`/api/v1/trending`, US by default).
+/// YouTube removed its own `/feed/trending` page (it now redirects home),
+/// so this is the reliable path when a working instance is configured.
 pub fn trending(instance: &str, limit: usize) -> Result<Vec<Video>> {
     let base = normalize_instance(instance)?;
-    let url = format!("{base}/api/v1/trending?type=default&fields={}", fields());
+    let url = trending_url(&base, TRENDING_REGION);
     let value = get_json(&url)?;
     let mut videos = parse_search_response(&value);
     videos.truncate(limit.clamp(1, 50));
@@ -148,7 +158,20 @@ fn urlencoding(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_instance, parse_channel_response, parse_search_response};
+    use super::{
+        normalize_instance, parse_channel_response, parse_search_response, trending_url,
+        TRENDING_REGION,
+    };
+
+    #[test]
+    fn trending_defaults_to_us_region() {
+        let url = trending_url("https://inv.example.org", TRENDING_REGION);
+        assert_eq!(TRENDING_REGION, "US");
+        assert!(
+            url.starts_with("https://inv.example.org/api/v1/trending?type=default&region=US&"),
+            "{url}"
+        );
+    }
 
     #[test]
     fn instance_normalisation() {

@@ -388,7 +388,9 @@ impl YtDlp {
         Ok(entries_to_videos(dump.entries))
     }
 
-    /// Trending videos from YouTube's trending feed (flat playlist).
+    /// Trending videos from YouTube's trending feed (flat playlist),
+    /// US region via geo-bypass. (Upstream currently redirects this
+    /// feed home; the Invidious path is the reliable US source.)
     pub fn trending(&self, limit: usize) -> Result<Vec<Video>> {
         let limit = limit.clamp(1, 50);
         let mut args: Vec<String> = [
@@ -407,6 +409,8 @@ impl YtDlp {
         .map(|s| s.to_string())
         .collect();
         args.push(limit.to_string());
+        args.push("--geo-bypass-country".to_owned());
+        args.push("US".to_owned());
         args.push("https://www.youtube.com/feed/trending".to_owned());
         let output = self.run_capture(&args, CAPTURE_TIMEOUT)?;
         if !output.status_success {

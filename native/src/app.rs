@@ -2815,7 +2815,7 @@ impl RustubeApp {
             self.start_trending();
         }
         ui.label(
-            RichText::new("Trending")
+            RichText::new("Trending — United States")
                 .size(16.0)
                 .strong()
                 .color(Color32::from_rgb(241, 241, 241)),
@@ -2839,7 +2839,7 @@ impl RustubeApp {
                         .color(Color32::from_rgb(240, 120, 110)),
                 );
                 ui.label(
-                    RichText::new("YouTube removed its /feed/trending page (it now redirects home). Enable a working Invidious instance in Settings to use its /trending endpoint, or retry in case yt-dlp's feed returns.")
+                    RichText::new("US trending loads via a configured Invidious instance (Settings, region US). YouTube removed its own trending page, and public instances may be unreachable from some networks — retry, or configure a reachable instance.")
                         .color(Color32::from_gray(160)),
                 );
             } else {
