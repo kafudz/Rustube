@@ -2,7 +2,7 @@ pkgbase = rustube
 	pkgdesc = Native Rust YouTube client powered by yt-dlp
 	pkgver = 0.2.0
 	pkgrel = 3
-	url = https://github.com/kafudz/Rustube
+	url = https://github.com/kafudz/rustube
 	arch = x86_64
 	arch = aarch64
 	license = AGPL-3.0-or-later
@@ -29,7 +29,7 @@ pkgbase = rustube
 	conflicts = rustube-git
 	options = !strip
 	options = !debug
-	source = rustube::git+https://github.com/kafudz/Rustube.git#tag=v0.2.0
+	source = rustube::git+https://github.com/kafudz/rustube.git#tag=v0.2.0
 	sha256sums = SKIP
 
 pkgname = rustube

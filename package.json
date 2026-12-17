@@ -9,14 +9,14 @@
   "author": {
     "name": "Rustube Team",
     "email": "noreply@example.com",
-    "url": "https://github.com/kafudz/Rustube"
+    "url": "https://github.com/kafudz/rustube"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kafudz/Rustube.git"
+    "url": "git+https://github.com/kafudz/rustube.git"
   },
   "bugs": {
-    "url": "https://github.com/kafudz/Rustube/issues"
+    "url": "https://github.com/kafudz/rustube/issues"
   },
   "scripts": {
     "build": "pnpm run pack && pnpm run build-release",
