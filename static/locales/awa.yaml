@@ -299,7 +299,7 @@ Settings:
     Disable Smooth Scrolling: ''
     UI Scale: ''
     Hide Side Bar Labels: ''
-    Hide FreeTube Header Logo: ''
+    Hide Rustube Header Logo: ''
     Base Theme:
       Base Theme: ''
       Black: ''
@@ -530,14 +530,14 @@ Settings:
     History File: ''
     Playlist File: ''
     Export Subscriptions: ''
-    Export FreeTube: ''
+    Export Rustube: ''
     Export YouTube: ''
     Export NewPipe: ''
     Import History: ''
     Export History: ''
     Import Playlists: ''
     Export Playlists: ''
-    Export Playlists For Older FreeTube Versions:
+    Export Playlists For Older Rustube Versions:
       Label: ''
       # |- = Keep newlines, No newline at end
       Tooltip: |
@@ -613,7 +613,7 @@ About:
   Downloads / Changelog: ''
   GitHub releases: ''
   Help: ''
-  FreeTube Wiki: ''
+  Rustube Wiki: ''
   FAQ: ''
   Discussions: ''
   Report a problem: ''
@@ -680,7 +680,7 @@ Channel:
   Your search results have returned 0 results: ''
   This channel does not exist: ''
   This channel does not allow searching: ''
-  This channel is age-restricted and currently cannot be viewed in FreeTube.: ''
+  This channel is age-restricted and currently cannot be viewed in Rustube.: ''
   Channel Tabs: ''
   Videos:
     Videos: 'वीडियोज'
@@ -725,7 +725,7 @@ Channel:
     View Full Post: ''
     Reveal Answers: ''
     Hide Answers: ''
-    Video hidden by FreeTube: ''
+    Video hidden by Rustube: ''
     Viewing Posts Only Supported By Invidious: ''
 Video:
   IP block: ''

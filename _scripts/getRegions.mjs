@@ -1,7 +1,7 @@
 /**
  * This script updates the files in static/geolocations with the available locations on YouTube.
  *
- * It tries to map every active FreeTube language (static/locales/activelocales.json)
+ * It tries to map every active Rustube language (static/locales/activelocales.json)
  * to it's equivalent on YouTube.
  *
  * It then uses those language mappings,
@@ -33,7 +33,7 @@ const youTubeLanguages = initialResponse.data.actions[0].openPopupAction.popup.m
     return compactLinkRenderer.serviceEndpoint.signalServiceEndpoint.actions[0].selectLanguageCommand.hl
   })
 
-// map FreeTube languages to their YouTube equivalents
+// map Rustube languages to their YouTube equivalents
 
 const foundLanguageNames = ['en-US']
 const unusedYouTubeLanguageNames = []
@@ -44,7 +44,7 @@ for (const language of youTubeLanguages) {
     foundLanguageNames.push(language)
     languagesToScrape.push({
       youTube: language,
-      freeTube: language
+      rustTube: language
     })
   // eslint-disable-next-line @stylistic/brace-style
   }
@@ -53,13 +53,13 @@ for (const language of youTubeLanguages) {
     foundLanguageNames.push('de-DE')
     languagesToScrape.push({
       youTube: 'de',
-      freeTube: 'de-DE'
+      rustTube: 'de-DE'
     })
   } else if (language === 'fr') {
     foundLanguageNames.push('fr-FR')
     languagesToScrape.push({
       youTube: 'fr',
-      freeTube: 'fr-FR'
+      rustTube: 'fr-FR'
     })
   } else if (language === 'no') {
     // according to https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes
@@ -67,11 +67,11 @@ for (const language of youTubeLanguages) {
     foundLanguageNames.push('nb-NO', 'nn')
     languagesToScrape.push({
       youTube: 'no',
-      freeTube: 'nb-NO'
+      rustTube: 'nb-NO'
     })
     languagesToScrape.push({
       youTube: 'no',
-      freeTube: 'nn'
+      rustTube: 'nn'
     })
   } else if (language === 'iw') {
     // according to https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes
@@ -79,17 +79,17 @@ for (const language of youTubeLanguages) {
     foundLanguageNames.push('he')
     languagesToScrape.push({
       youTube: 'iw',
-      freeTube: 'he'
+      rustTube: 'he'
     })
   } else if (language === 'es-419') {
     foundLanguageNames.push('es-AR', 'es-MX')
     languagesToScrape.push({
       youTube: 'es-419',
-      freeTube: 'es-AR'
+      rustTube: 'es-AR'
     })
     languagesToScrape.push({
       youTube: 'es-419',
-      freeTube: 'es-MX'
+      rustTube: 'es-MX'
     })
   } else if (language !== 'en') {
     unusedYouTubeLanguageNames.push(language)
@@ -99,13 +99,13 @@ for (const language of youTubeLanguages) {
 foundLanguageNames.push('pt-BR')
 languagesToScrape.push({
   youTube: 'pt',
-  freeTube: 'pt-BR'
+  rustTube: 'pt-BR'
 })
 
-console.log("Active FreeTube languages that aren't available on YouTube:")
+console.log("Active Rustube languages that aren't available on YouTube:")
 console.log(activeLanguages.filter(lang => !foundLanguageNames.includes(lang)).sort())
 
-console.log("YouTube languages that don't have an equivalent active FreeTube language:")
+console.log("YouTube languages that don't have an equivalent active Rustube language:")
 console.log(unusedYouTubeLanguageNames.sort())
 
 // Scrape the location menu in various languages and write files to the file system
@@ -115,10 +115,10 @@ mkdirSync(`${STATIC_DIRECTORY}/geolocations`)
 
 processGeolocations('en-US', 'en', initialResponse)
 
-for (const { youTube, freeTube } of languagesToScrape) {
+for (const { youTube, rustTube } of languagesToScrape) {
   const response = await scrapeLanguage(youTube)
 
-  processGeolocations(freeTube, youTube, response)
+  processGeolocations(rustTube, youTube, response)
 }
 
 /**
@@ -135,11 +135,11 @@ async function scrapeLanguage(youTubeLanguageCode) {
 }
 
 /**
- * @param {string} freeTubeLanguage
+ * @param {string} rustTubeLanguage
  * @param {string} youTubeLanguage
  * @param {import('youtubei.js').ApiResponse} response
  */
-function processGeolocations(freeTubeLanguage, youTubeLanguage, response) {
+function processGeolocations(rustTubeLanguage, youTubeLanguage, response) {
   /** @type {{ name: string, code: string }[]} */
   const geolocations = response.data.actions[0].openPopupAction.popup.multiPageMenuRenderer.sections[0].multiPageMenuSectionRenderer.items[4].compactLinkRenderer.serviceEndpoint.signalServiceEndpoint.actions[0].getMultiPageMenuAction.menu.multiPageMenuRenderer.sections[0].multiPageMenuSectionRenderer.items
     .map(({ compactLinkRenderer }) => {
@@ -149,14 +149,14 @@ function processGeolocations(freeTubeLanguage, youTubeLanguage, response) {
       }
     })
 
-  const normalisedFreeTubeLanguage = freeTubeLanguage.replace('_', '-')
+  const normalisedRustubeLanguage = rustTubeLanguage.replace('_', '-')
 
   // give Intl.Collator 4 locales, in the hopes that it supports one of them
   // deduplicate the list so it doesn't have to do duplicate work
   const localeSet = new Set()
-  localeSet.add(normalisedFreeTubeLanguage)
+  localeSet.add(normalisedRustubeLanguage)
   localeSet.add(youTubeLanguage)
-  localeSet.add(normalisedFreeTubeLanguage.split('-')[0])
+  localeSet.add(normalisedRustubeLanguage.split('-')[0])
   localeSet.add(youTubeLanguage.split('-')[0])
 
   const locales = Array.from(localeSet)
@@ -174,5 +174,5 @@ function processGeolocations(freeTubeLanguage, youTubeLanguage, response) {
     codes: geolocations.map(entry => entry.code)
   }
 
-  writeFileSync(`${STATIC_DIRECTORY}/geolocations/${freeTubeLanguage}.json`, JSON.stringify(output))
+  writeFileSync(`${STATIC_DIRECTORY}/geolocations/${rustTubeLanguage}.json`, JSON.stringify(output))
 }

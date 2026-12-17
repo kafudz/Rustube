@@ -739,7 +739,7 @@ function skipSponsorBlockSegments(currentTime) {
  */
 function getPlayerConfig(format, useAutoQuality = false) {
   return {
-    // YouTube uses these values and they seem to work well in FreeTube too,
+    // YouTube uses these values and they seem to work well in Rustube too,
     // so we might as well use them
     streaming: {
       bufferingGoal: 180,
@@ -913,8 +913,8 @@ function configureUI(firstTime = false) {
       enableTooltips: true,
       seekBarColors: {
         // shaka-player's chapter markers only show up part of the time for the DASH and audio formats
-        // the issue is clearly on the FreeTube side as shaka-player's demo page works fine and they show up all the time for the legacy formats.
-        // As I have spent way too much time debugging it and still cannot make sense of it, we'll stick with FreeTube's own chapter markers for now.
+        // the issue is clearly on the Rustube side as shaka-player's demo page works fine and they show up all the time for the legacy formats.
+        // As I have spent way too much time debugging it and still cannot make sense of it, we'll stick with Rustube's own chapter markers for now.
         chapters: 'transparent',
         played: 'var(--primary-color)'
       },
@@ -1110,7 +1110,7 @@ const loadedLocales = new Set(process.env.SHAKA_LOCALES_PREBUNDLED)
  * @param {string} locale
  */
 async function setLocale(locale) {
-  // For most of FreeTube's locales, there is an equivalent one in shaka-player,
+  // For most of Rustube's locales, there is an equivalent one in shaka-player,
   // however if there isn't one we should fall back to US English.
   // At the time of writing "et", "eu", "gl", "is" don't have any translations
   const shakaLocale = PLAYER_LOCALE_MAPPINGS.get(locale) ?? 'en'

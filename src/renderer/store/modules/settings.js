@@ -5,7 +5,7 @@ import { DBSettingHandlers } from '../../../datastores/handlers/index'
 import { getSystemLocale, showToast } from '../../helpers/utils'
 
 /*
- * Due to the complexity of the settings module in FreeTube, a more
+ * Due to the complexity of the settings module in Rustube, a more
  * in-depth explanation for adding new settings is required.
  *
  * The explanation will be written with the assumption that
@@ -117,7 +117,7 @@ import { getSystemLocale, showToast } from '../../helpers/utils'
  *
  * NOTE:
  * When adding a setting to the `customState`,
- * additional consultation with the FreeTube team is preferred
+ * additional consultation with the Rustube team is preferred
  * to evaluate if it is truly necessary
  * and to ensure that the implementation works as intended.
  *

@@ -12,7 +12,7 @@ export default {
   },
   protocols: [
     {
-      name: 'FreeTube',
+      name: 'Rustube',
       schemes: [
         'freetube'
       ]

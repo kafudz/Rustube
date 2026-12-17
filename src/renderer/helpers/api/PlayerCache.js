@@ -8,6 +8,6 @@ export class PlayerCache {
   }
 
   async remove(_key) {
-    // no-op; YouTube.js only uses remove for the OAuth credentials, but we don't use that in FreeTube
+    // no-op; YouTube.js only uses remove for the OAuth credentials, but we don't use that in Rustube
   }
 }

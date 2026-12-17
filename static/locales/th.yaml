@@ -325,7 +325,7 @@ Settings:
     Disable Smooth Scrolling: ''
     UI Scale: ''
     Hide Side Bar Labels: ''
-    Hide FreeTube Header Logo: ''
+    Hide Rustube Header Logo: ''
     Base Theme:
       Base Theme: ''
       Black: ''
@@ -601,7 +601,7 @@ Settings:
     Search history file: ''
     Settings File: ''
     Export Subscriptions: ''
-    Export FreeTube: ''
+    Export Rustube: ''
     Export YouTube: ''
     Export NewPipe: ''
     Import History: ''
@@ -704,7 +704,7 @@ About:
   Downloads / Changelog: ''
   GitHub releases: ''
   Help: ''
-  FreeTube Wiki: ''
+  Rustube Wiki: ''
   FAQ: ''
   Discussions: ''
   Report a problem: ''
@@ -717,7 +717,7 @@ About:
   room rules: ''
   Translate: ''
   Credits: ''
-  FreeTube is made possible by {creditsPageLink}: ''
+  Rustube is made possible by {creditsPageLink}: ''
   these people and projects: ''
   Donate: ''
 
@@ -774,7 +774,7 @@ Channel:
   Your search results have returned 0 results: ''
   This channel does not exist: ''
   This channel does not allow searching: ''
-  This channel is age-restricted and currently cannot be viewed in FreeTube.: ''
+  This channel is age-restricted and currently cannot be viewed in Rustube.: ''
   Channel Tabs: ''
   View All: ''
   Videos:
@@ -828,7 +828,7 @@ Channel:
     View Full Post: ''
     Reveal Answers: ''
     Hide Answers: ''
-    Video hidden by FreeTube: ''
+    Video hidden by Rustube: ''
 Video:
   IP block: ''
   MembersOnly: ''

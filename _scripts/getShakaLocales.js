@@ -22,21 +22,21 @@ function getAllLocales() {
 }
 
 /**
- * Maps the shaka locales to FreeTube's active ones
+ * Maps the shaka locales to Rustube's active ones
  * This allows us to know which locale files are actually needed
- * and which shaka locale needs to be activated for a given FreeTube one.
+ * and which shaka locale needs to be activated for a given Rustube one.
  * @param {Set<string>} shakaLocales
- * @param {string[]} freeTubeLocales
+ * @param {string[]} rustTubeLocales
  */
-function getMappings(shakaLocales, freeTubeLocales) {
+function getMappings(shakaLocales, rustTubeLocales) {
   /**
    * @type {[string, string][]}
    * Using this structure as it gets passed to `new Map()` in the player component
-   * The first element is the FreeTube locale, the second one is the shaka-player one
+   * The first element is the Rustube locale, the second one is the shaka-player one
    */
   const mappings = []
 
-  for (const locale of freeTubeLocales) {
+  for (const locale of rustTubeLocales) {
     if (shakaLocales.has(locale)) {
       mappings.push([
         locale,
@@ -71,7 +71,7 @@ function getMappings(shakaLocales, freeTubeLocales) {
       'iw'
     ],
 
-    // not sure why we have pt, pt-PT and pt-BR in the FreeTube locales
+    // not sure why we have pt, pt-PT and pt-BR in the Rustube locales
     // as pt and pt-PT are the same thing, but we should handle it here anyway
     [
       'pt',
@@ -86,9 +86,9 @@ function getShakaLocales() {
   const shakaLocales = getAllLocales()
 
   /** @type {string[]} */
-  const freeTubeLocales = JSON.parse(readFileSync(join(__dirname, '../static/locales/activeLocales.json'), 'utf-8'))
+  const rustTubeLocales = JSON.parse(readFileSync(join(__dirname, '../static/locales/activeLocales.json'), 'utf-8'))
 
-  const mappings = getMappings(shakaLocales, freeTubeLocales)
+  const mappings = getMappings(shakaLocales, rustTubeLocales)
 
   const preloaded = getPreloadedLocales()
 

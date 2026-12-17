@@ -587,7 +587,7 @@ export default defineComponent({
 
         if (playabilityStatus.status === 'LOGIN_REQUIRED' &&
             (playabilityStatus.error_screen?.reason?.text === 'Private video' || playabilityStatus.reason === 'Private video')) {
-          // Private videos cannot be played in FreeTube, as they require to be logged as the owner of the video
+          // Private videos cannot be played in Rustube, as they require to be logged as the owner of the video
           // so there is no point continuing or trying any other backends as it will always fail
           this.errorMessage = this.t('Video.Private')
           this.thumbnailOnly = true
@@ -782,7 +782,7 @@ export default defineComponent({
             this.updateTitle()
             return
           } else if (isDrmProtected) {
-            // DRM protected videos (e.g. movies) cannot be played in FreeTube,
+            // DRM protected videos (e.g. movies) cannot be played in Rustube,
             // as they require the proprietary and closed source Wideview CDM which is understandably not included in standard Electron builds
             this.errorMessage = this.t('Video.DRMProtected')
             this.isLoading = false
@@ -1986,7 +1986,7 @@ export default defineComponent({
       const translationLanguage = captions.translation_languages.find(language => userLanguages.has(language.language_code))
 
       let translationName, translationCode
-      // otherwise just fallback to the FreeTube display language and hope that YouTube will be able to handle it
+      // otherwise just fallback to the Rustube display language and hope that YouTube will be able to handle it
       if (!translationLanguage) {
         translationName = this.t('Locale Name')
         translationCode = userLanguages.values().next().value

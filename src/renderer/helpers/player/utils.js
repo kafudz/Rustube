@@ -12,7 +12,7 @@ const RequestType = shaka.net.NetworkingEngine.RequestType
 export const PLAYER_LOCALE_MAPPINGS = new Map(process.env.SHAKA_LOCALE_MAPPINGS)
 
 /*
-  Mapping of Shaka localization keys for control labels to FreeTube shortcuts.
+  Mapping of Shaka localization keys for control labels to Rustube shortcuts.
   See: https://github.com/shaka-project/shaka-player/blob/main/ui/locales/en.json
 */
 export const SHAKA_CONTROL_KEYS_TO_SHORTCUTS = {
@@ -51,7 +51,7 @@ export function logShakaError(error, context, videoId, details) {
   const message =
     `Player Error (category and code explainations here: https://shaka-project.github.io/shaka-player/docs/api/shaka.util.Error.html#value%3A${error.code})\n` +
     `Video ID: "${videoId}"\n` +
-    `FreeTube player context: "${context}"\n\n` +
+    `Rustube player context: "${context}"\n\n` +
     `Severity: ${severityText} (${error.severity})\n` +
     `Category: ${categoryText} (${error.category})\n` +
     `Code: ${codeText} (${error.code})\n` +
@@ -76,7 +76,7 @@ export function logShakaError(error, context, videoId, details) {
 
   if (details) {
     args.push(
-      '\n\nFreeTube data:',
+      '\n\nRustube data:',
       typeof details === 'object' ? JSON.stringify(details) : details
     )
   }

@@ -248,7 +248,7 @@ Settings:
     Auto Load Next Page:
       Label: Carga automática de la página siguiente
       Tooltip: Cargar automáticamente páginas adicionales y comentarios.
-    Open Deep Links In New Window: Abrir URL pasadas a FreeTube en una nueva ventana
+    Open Deep Links In New Window: Abrir URL pasadas a Rustube en una nueva ventana
     Minimize to system tray: Minimizar a la bandeja del sistema
   Theme Settings:
     Theme Settings: 'Tema'
@@ -369,7 +369,7 @@ Settings:
     Expand Side Bar by Default: Expandir barra lateral por defecto
     Disable Smooth Scrolling: Desactivar desplazamiento suave
     Hide Side Bar Labels: Ocultar las etiquetas de la barra lateral
-    Hide FreeTube Header Logo: Ocultar el logotipo de Freetube de la parte superior
+    Hide Rustube Header Logo: Ocultar el logotipo de Freetube de la parte superior
   Player Settings:
     Player Settings: 'Reproductor'
     Play Next Video: 'Reproducción automática de videos recomendados'
@@ -469,7 +469,7 @@ Settings:
     Select Export Type: 'Seleccionar tipo de exportación'
     Import Subscriptions: 'Importar suscripciones'
     Export Subscriptions: 'Exportar suscripciones'
-    Export FreeTube: 'Exportar FreeTube'
+    Export Rustube: 'Exportar Rustube'
     Export YouTube: 'Exportar YouTube'
     Export NewPipe: 'Exportar NewPipe'
     Import History: 'Importar historial'
@@ -495,9 +495,9 @@ Settings:
     Subscription File: Archivo de suscripción
     Playlist File: Archivo de la lista de reproducción
     History File: Archivo del historial
-    Export Playlists For Older FreeTube Versions:
-      Tooltip: "Esta opción exporta vídeos de todas las listas de reproducción a una lista de reproducción llamada \"Favoritos\".\nCómo exportar e importar vídeos en las listas de reproducción para una versión antigua de FreeTube:\n1. Exporta tus listas de reproducción con esta opción activada.\n2. Elimine todas sus listas de reproducción existentes utilizando la opción Eliminar todas las listas de reproducción en Configuración de privacidad.\n3. Inicia la versión anterior de FreeTube e importa las listas de reproducción exportadas.\""
-      Label: Exportar listas de reproducción de versiones anteriores de FreeTube
+    Export Playlists For Older Rustube Versions:
+      Tooltip: "Esta opción exporta vídeos de todas las listas de reproducción a una lista de reproducción llamada \"Favoritos\".\nCómo exportar e importar vídeos en las listas de reproducción para una versión antigua de Rustube:\n1. Exporta tus listas de reproducción con esta opción activada.\n2. Elimine todas sus listas de reproducción existentes utilizando la opción Eliminar todas las listas de reproducción en Configuración de privacidad.\n3. Inicia la versión anterior de Rustube e importa las listas de reproducción exportadas.\""
+      Label: Exportar listas de reproducción de versiones anteriores de Rustube
 
     Search history file: Archivo de historial de búsqueda
     Search history: historial de búsqueda
@@ -562,7 +562,7 @@ Settings:
     Hide Subscriptions Posts: Ocultar publicaciones de las suscripciones
     Add: Añadir
     Remove: Quitar
-  The app needs to restart for changes to take effect. Restart and apply change?: ¿Quieres reiniciar FreeTube ahora para aplicar los cambios?
+  The app needs to restart for changes to take effect. Restart and apply change?: ¿Quieres reiniciar Rustube ahora para aplicar los cambios?
   Proxy Settings:
     Error getting network information. Is your proxy configured properly?: Error al obtener información sobre la red. ¿Has configurado el proxy correctamente?
     City: Ciudad
@@ -577,7 +577,7 @@ Settings:
     Proxy Protocol: Protocolo del proxy
     Enable Tor / Proxy: Activar Tor o «proxy»
     Proxy Settings: Proxy
-    Proxy Warning: FreeTube no tiene un proxy incorporado, pero puede conectarse a un proxy externo, como uno que se ejecuta en su máquina como Tor o un proxy externo como un proxy SOCKS5 proporcionado por algunas VPN. Si está habilitado, asegúrese de que su proxy/Tor esté configurado correctamente, o FreeTube no podrá recuperar ningún dato.
+    Proxy Warning: Rustube no tiene un proxy incorporado, pero puede conectarse a un proxy externo, como uno que se ejecuta en su máquina como Tor o un proxy externo como un proxy SOCKS5 proporcionado por algunas VPN. Si está habilitado, asegúrese de que su proxy/Tor esté configurado correctamente, o Rustube no podrá recuperar ningún dato.
     Proxy Password: Contraseña del proxy
     Proxy Username: Nombre de Usuario del proxy
   SponsorBlock Settings:
@@ -647,7 +647,7 @@ About:
   GitHub issues: Informes en GitHub
   Report a problem: Informar de un problema
   FAQ: Preguntas frecuentes
-  FreeTube Wiki: Wiki de FreeTube
+  Rustube Wiki: Wiki de Rustube
   Help: Ayuda
   GitHub releases: Lanzamientos de GitHub
   Downloads / Changelog: Descargas / Registro de cambios
@@ -657,7 +657,7 @@ About:
   AGPLv3: AGPLv3
   Licensed under the {licenseLink}: Disponible en virtud de la {licenseLink}
   Please read the {roomRulesLink}: Lea las {roomRulesLink}
-  FreeTube is made possible by {creditsPageLink}: FreeTube es posible gracias a {creditsPageLink}
+  Rustube is made possible by {creditsPageLink}: Rustube es posible gracias a {creditsPageLink}
 Profile:
   All Channels: 'Todos los canales'
   Profile Manager: 'Administrador de perfiles'
@@ -734,14 +734,14 @@ Channel:
   Channel has been removed from your subscriptions: Se quitó el canal de sus suscripciones
   This channel does not exist: Este canal no existe
   This channel does not allow searching: Este canal no permite realizar búsquedas
-  This channel is age-restricted and currently cannot be viewed in FreeTube.: Este canal tiene restricciones de edad y actualmente no puede verse en FreeTube.
+  This channel is age-restricted and currently cannot be viewed in Rustube.: Este canal tiene restricciones de edad y actualmente no puede verse en Rustube.
   Channel Tabs: Pestañas del canal
   Posts:
     This channel currently does not have any posts: Este canal no tiene actualmente ninguna publicación
     Reveal Answers: Revelar respuestas
     Hide Answers: Ocultar respuestas
     votes: '{votes} votos'
-    Video hidden by FreeTube: Vídeo oculto por FreeTube
+    Video hidden by Rustube: Vídeo oculto por Rustube
     View Full Post: Ver toda la publicación
     Viewing Posts Only Supported By Invidious: La visualización de mensajes solo es posible con Invidious. Ve a la pestaña de comunidad de un canal para ver el contenido sin Invidious.
   Live:
@@ -864,21 +864,21 @@ Video:
     Autoplay is off: La reproducción automática está desactivada
     Autoplay is on: La reproducción automática está activada
   IP block: YouTube ha bloqueado tu dirección IP para ver vídeos. Por favor, intenta cambiar a otra VPN o proxy.
-  MembersOnly: Los videos solo para miembros no se pueden ver con FreeTube ya que requieren un inicio de sesión en Google y una membresía pagada al canal del cargador.
+  MembersOnly: Los videos solo para miembros no se pueden ver con Rustube ya que requieren un inicio de sesión en Google y una membresía pagada al canal del cargador.
   Unlisted: No listado
-  AgeRestricted: Los vídeos con restricciones de edad no se pueden ver con FreeTube ya que requieren iniciar sesión en Google y usar una cuenta de YouTube verificada por edad.
+  AgeRestricted: Los vídeos con restricciones de edad no se pueden ver con Rustube ya que requieren iniciar sesión en Google y usar una cuenta de YouTube verificada por edad.
   DeArrow:
     Show Original Details: Mostrar detalles originales
     Show Modified Details: Mostrar detalles modificados
 #& Playlists
-  DRMProtected: Los vídeos protegidos por DRM no se pueden reproducir en FreeTube ya que requieren componentes de licencia privativa. Si quiere ver este vídeo, use el sitio web oficial de YouTube con un navegador que admita DRM.
+  DRMProtected: Los vídeos protegidos por DRM no se pueden reproducir en Rustube ya que requieren componentes de licencia privativa. Si quiere ver este vídeo, use el sitio web oficial de YouTube con un navegador que admita DRM.
   Watched Progress Saved: Progreso de visualización guardado
   Save Watched Progress: Guardar progreso de visualización
   Popout Live Chat: Ventana emergente de chat
   Watch:
     'Remaining preroll-ad time: {remindingTimeSeconds}s': 'Tiempo restante previo al anuncio: {remindingTimeSeconds} s'
     'Remaining SABR backoff time: {remindingTimeSeconds}s': 'Tiempo restante de retroceso de SABR: {remindingTimeSeconds} s'
-  Private: Los vídeos privados no se pueden ver en FreeTube, ya que requieren acceso a la cuenta de Google y tener la propiedad del vídeo.
+  Private: Los vídeos privados no se pueden ver en Rustube, ya que requieren acceso a la cuenta de Google y tener la propiedad del vídeo.
   Station: Estación
   Expand Playlist: Expandir lista de reproducción
   Collapse Playlist: Contraer lista de reproducción
@@ -981,8 +981,8 @@ The playlist has been reversed: Orden de lista de reproducción invertido
 This video is unavailable because of missing formats. This can happen due to country unavailability.: Este vídeo no está disponible por no tener un formato válido. Esto puede suceder por la falta de acceso de este formato a tu región.
 Tooltips:
   Subscription Settings:
-    Fetch Feeds from RSS: Cuando se active, FreeTube usará RSS en lugar de su método predeterminado para obtener su suministro de suscripción. RSS es más rápido y evita el bloqueo de direcciones IP, pero no ofrece cierta información, como la duración de los vídeos, el estado de la retransmisión en directo o las publicaciones
-    Fetch Automatically: Cuando esté habilitado, FreeTube obtendrá automáticamente su feed de suscripciones al iniciar y cuando se abra una nueva ventana.
+    Fetch Feeds from RSS: Cuando se active, Rustube usará RSS en lugar de su método predeterminado para obtener su suministro de suscripción. RSS es más rápido y evita el bloqueo de direcciones IP, pero no ofrece cierta información, como la duración de los vídeos, el estado de la retransmisión en directo o las publicaciones
+    Fetch Automatically: Cuando esté habilitado, Rustube obtendrá automáticamente su feed de suscripciones al iniciar y cuando se abra una nueva ventana.
   Player Settings:
     Default Media Format: Selecciona el formato usado para reproducir vídeos. El formato DASH puede reproducir resoluciones más altas. El formato Legacy está limitado a 360p, pero requiere menos ancho de banda. El formato del audio se limita al reproducir solo audio.
     Proxy Videos Through Invidious: Se conectará a Invidious para obtener vídeos en lugar de conectar directamente con YouTube.
@@ -990,14 +990,14 @@ Tooltips:
     Skip by Scrolling Over Video Player: Use la rueda de desplazamiento para saltar el vídeo, estilo MPV.
   General Settings:
     Region for Trending: La región de las tendencias permite ver los vídeos más populares en un país determinado.
-    Invidious Instance: La instancia de Invidious a la que se conectará FreeTube para realizar llamadas a la API. Los cambios en esta configuración solo se aplican a la ventana actual, a menos que establezca esta instancia como predeterminada.
-    Thumbnail Preference: Todas las miniaturas en FreeTube se reemplazarán con un fotograma del vídeo, borroso o oculto, en lugar de la miniatura predeterminada.
-    Fallback to Non-Preferred Backend on Failure: Si la API primaria falla, FreeTube utilizará automáticamente la API secundaria cuando esté activada.
-    Preferred API Backend: Elija el motor que debe utilizar FreeTube para obtener datos. La API local es un extractor incorporado. La API de Invidious requiere de un servidor Invidious al cual conectarse.
-    External Link Handling: "Elija el comportamiento predeterminado cuando se hace clic en un enlace que no se puede abrir en FreeTube.\nPor defecto, FreeTube abrirá el enlace en el navegador predeterminado.\n"
-    Open Deep Links In New Window: Las URL que se pasan a FreeTube, por ejemplo mediante la redirección de extensiones del navegador o argumentos de la línea de comandos, se abren en una ventana nueva.
+    Invidious Instance: La instancia de Invidious a la que se conectará Rustube para realizar llamadas a la API. Los cambios en esta configuración solo se aplican a la ventana actual, a menos que establezca esta instancia como predeterminada.
+    Thumbnail Preference: Todas las miniaturas en Rustube se reemplazarán con un fotograma del vídeo, borroso o oculto, en lugar de la miniatura predeterminada.
+    Fallback to Non-Preferred Backend on Failure: Si la API primaria falla, Rustube utilizará automáticamente la API secundaria cuando esté activada.
+    Preferred API Backend: Elija el motor que debe utilizar Rustube para obtener datos. La API local es un extractor incorporado. La API de Invidious requiere de un servidor Invidious al cual conectarse.
+    External Link Handling: "Elija el comportamiento predeterminado cuando se hace clic en un enlace que no se puede abrir en Rustube.\nPor defecto, Rustube abrirá el enlace en el navegador predeterminado.\n"
+    Open Deep Links In New Window: Las URL que se pasan a Rustube, por ejemplo mediante la redirección de extensiones del navegador o argumentos de la línea de comandos, se abren en una ventana nueva.
   External Player Settings:
-    Custom External Player Executable: Por defecto, FreeTube buscará el reproductor externo seleccionado mediante la variable de entorno PATH, de no encontrarlo, podrás especificar una ruta personalizada aquí.
+    Custom External Player Executable: Por defecto, Rustube buscará el reproductor externo seleccionado mediante la variable de entorno PATH, de no encontrarlo, podrás especificar una ruta personalizada aquí.
     Custom External Player Arguments: Cualquier argumento personalizado de la línea de comandos que desee pasar al reproductor externo.
     Ignore Warnings: Ocultar advertencias por argumentos incompatibles con el reproductor (ej. invertir listas de reproducción, etc.).
     External Player: La elección de un reproductor externo mostrará un icono, para abrir el vídeo (lista de reproducción si es compatible) en el reproductor externo, en la miniatura. Atención, los ajustes de Invidious no afectan a los reproductores externos.
@@ -1009,7 +1009,7 @@ Tooltips:
   Distraction Free Settings:
     Hide Channels: Introduzca un ID del canal para ocultar todos los vídeos, listas de reproducción y el propio canal para que no aparezcan en las búsquedas, tendencias, más populares y recomendados. El ID del canal introducido debe coincidir completamente y se debe distinguir entre mayúsculas y minúsculas.
     Hide Subscriptions Live: Esta configuración se reemplaza por la configuración «{appWideSetting}» de toda la aplicación, en la sección «{subsection}» de «{settingsSection}»
-    Hide Videos, Playlists and Channels Containing Text: Introduzca una palabra, fragmento de palabra o frase (sin distinguir mayúsculas de minúsculas) para ocultar todos los vídeos y listas de reproducción cuyos títulos originales la contengan en todo FreeTube, excluyendo únicamente Historial, Tus listas de reproducción y los vídeos dentro de las listas de reproducción.
+    Hide Videos, Playlists and Channels Containing Text: Introduzca una palabra, fragmento de palabra o frase (sin distinguir mayúsculas de minúsculas) para ocultar todos los vídeos y listas de reproducción cuyos títulos originales la contengan en todo Rustube, excluyendo únicamente Historial, Tus listas de reproducción y los vídeos dentro de las listas de reproducción.
     Hide Videos on Watch: Oculta los vídeos vistos de las pestañas de Vídeos, Shorts y En directo en las páginas de Suscripciones y Canales. Esto no afecta a la pestaña de inicio en las páginas de Canales
   SponsorBlock Settings:
     UseDeArrowTitles: Sustituye los títulos de los vídeos por títulos enviados por los usuarios desde DeArrow.

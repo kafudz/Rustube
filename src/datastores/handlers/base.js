@@ -4,13 +4,13 @@ class Settings {
   static async find() {
     const currentLocale = await db.settings.findOneAsync({ _id: 'currentLocale' })
 
-    // In FreeTube 0.21.3 and earlier the locales 'en-GB', 'es-AR' and 'nb-NO' had underscores instead of a hyphens
+    // In Rustube 0.21.3 and earlier the locales 'en-GB', 'es-AR' and 'nb-NO' had underscores instead of a hyphens
     // This is a one time migration for users that are using one of those locales
     if (currentLocale?.value.includes('_')) {
       await this.upsert('currentLocale', currentLocale.value.replace('_', '-'))
     }
 
-    // In FreeTube 0.22.0 and earlier the external player arguments were displayed in a text box,
+    // In Rustube 0.22.0 and earlier the external player arguments were displayed in a text box,
     // with the user manually entering `;` to separate the different arguments.
     // This is a one time migration that converts the old string to a JSON array
     const externalPlayerCustomArgs = await db.settings.findOneAsync({ _id: 'externalPlayerCustomArgs' })
@@ -25,7 +25,7 @@ class Settings {
       await this.upsert('externalPlayerCustomArgs', newValue)
     }
 
-    // In FreeTube 0.23.0, the "Enable Theatre Mode by Default" setting was incoporated as an option
+    // In Rustube 0.23.0, the "Enable Theatre Mode by Default" setting was incoporated as an option
     // of the "Default Viewing Mode" setting. This is a one time migration to preserve users'
     // Theater Mode preference through this change.
     const defaultTheatreMode = await db.settings.findOneAsync({ _id: 'defaultTheatreMode' })
@@ -48,7 +48,7 @@ class Settings {
       await db.settings.removeAsync({ _id: 'saveWatchedProgress' })
     }
 
-    // In FreeTube 0.24.0, the "Screenshot Mode" setting only had two options that were represented as a toggle named "Ask path"
+    // In Rustube 0.24.0, the "Screenshot Mode" setting only had two options that were represented as a toggle named "Ask path"
     // This is a one time migration to preserve users' Screenshot prompt preference through this change.
     const screenshotAskPath = await db.settings.findOneAsync({ _id: 'screenshotAskPath' })
 
