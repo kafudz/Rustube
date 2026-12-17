@@ -880,6 +880,12 @@ impl RustubeApp {
             self.error_message = Some("Enter a search term first".to_owned());
             return;
         }
+        // Bring the user to the results (spinner, then rows) wherever
+        // they submitted from — otherwise a search started from Watch/
+        // Settings/etc. runs invisibly, and clicking Home afterwards
+        // resets `searched`, making the results unreachable: Enter
+        // appeared to do nothing.
+        self.current_tab = Tab::Search;
 
         self.search_generation = self.search_generation.wrapping_add(1);
         let generation = self.search_generation;
@@ -2651,7 +2657,11 @@ impl RustubeApp {
             self.current_tab = Tab::Library;
             self.refresh_library_files();
         }
-        if submit && !self.busy {
+        if submit {
+            // start_search supersedes any in-flight search (cancels its
+            // yt-dlp child; the generation guard discards its reply), so
+            // Enter/🔍 stay responsive while a search is running instead
+            // of being silently swallowed.
             self.start_search();
         }
     }
