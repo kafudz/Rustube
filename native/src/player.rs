@@ -295,6 +295,9 @@ pub struct X11Embed {
     screen_h: u16,
     mapped: bool,
     last_rect: Option<(i32, i32, u32, u32)>,
+    /// Last rect we actually configured (post-clamp); compared against
+    /// the child's real X geometry each sync to catch mpv-side resizes.
+    last_applied: Option<(i32, i32, u32, u32)>,
     shared: std::sync::Arc<EmbedShared>,
     resize_thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -636,6 +639,7 @@ impl X11Embed {
             screen_h,
             mapped: false,
             last_rect: None,
+            last_applied: None,
             shared,
             resize_thread,
         })
@@ -773,10 +777,28 @@ impl X11Embed {
                 // Force a configure on the unmapped->mapped transition even
                 // if the rect is unchanged: mpv may not redraw into a
                 // remapped window without a fresh ConfigureNotify.
-                if self
-                    .shared
-                    .dirty
-                    .swap(false, std::sync::atomic::Ordering::Relaxed)
+                // mpv itself may resize its VO window (first load,
+                // format change): verify actual child geometry against
+                // what we last applied and reconfigure on any mismatch,
+                // so such overlaps self-correct within a frame instead
+                // of persisting while the requested rect is unchanged.
+                let child_mismatch = self.mapped
+                    && self.last_applied.is_some()
+                    && match self.conn.get_geometry(self.child) {
+                        Ok(reply) => match reply.reply() {
+                            Ok(g) => {
+                                Some((g.x as i32, g.y as i32, g.width as u32, g.height as u32))
+                                    != self.last_applied
+                            }
+                            Err(_) => false,
+                        },
+                        Err(_) => false,
+                    };
+                if child_mismatch
+                    || self
+                        .shared
+                        .dirty
+                        .swap(false, std::sync::atomic::Ordering::Relaxed)
                     || !self.mapped
                     || self.last_rect != Some((x, y, w, h))
                 {
@@ -798,6 +820,7 @@ impl X11Embed {
                     if cw > 0 && ch > 0 {
                         let aux = ConfigureWindowAux::new().x(cx).y(cy).width(cw).height(ch);
                         let _ = self.conn.configure_window(self.child, &aux);
+                        self.last_applied = Some((cx, cy, cw, ch));
                     }
                 }
                 if !self.mapped && self.conn.map_window(self.child).is_ok() {
@@ -852,6 +875,7 @@ impl X11Embed {
             let _ = self.conn.configure_window(self.child, &aux);
             let _ = self.conn.map_window(self.child);
             self.mapped = true;
+            self.last_applied = None;
             if let Ok(mut g) = self.shared.pip_geom.lock() {
                 *g = Some((x, y, w, h));
             }
@@ -863,6 +887,7 @@ impl X11Embed {
             let _ = self.conn.reparent_window(self.child, self.parent, 0, 0);
             self.mapped = false;
             self.last_rect = None;
+            self.last_applied = None;
         }
         let _ = self.conn.flush();
     }

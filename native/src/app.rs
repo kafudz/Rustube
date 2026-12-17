@@ -2151,13 +2151,8 @@ impl RustubeApp {
             if ui
                 .add_sized(
                     [34.0, 24.0],
-                    egui::Button::new(RichText::new("HD").size(10.0).strong()).fill(
-                        if quality_open {
-                            Color32::from_rgb(172, 44, 54)
-                        } else {
-                            Color32::TRANSPARENT
-                        },
-                    ),
+                    egui::Button::new(RichText::new("HD").size(10.0).strong())
+                        .fill(Color32::from_rgb(172, 44, 54)),
                 )
                 .clicked()
             {
