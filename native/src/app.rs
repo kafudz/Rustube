@@ -299,7 +299,7 @@ fn draw_thumbnail(
     let badge = video.duration_label();
     if badge != "Duration unavailable" {
         let galley =
-            painter.layout_no_wrap(badge, egui::FontId::proportional(11.0), Color32::WHITE);
+            painter.layout_no_wrap(badge, egui::FontId::proportional(10.0), Color32::WHITE);
         let badge_rect = egui::Rect::from_min_size(
             egui::pos2(
                 rect.right() - galley.size().x - 12.0,
@@ -344,7 +344,7 @@ fn draw_video_card(
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 let title_resp = ui.add(
-                    egui::Label::new(RichText::new(video.title.as_str()).size(12.0).strong())
+                    egui::Label::new(RichText::new(video.title.as_str()).size(11.0).strong())
                         .sense(egui::Sense::click()),
                 );
                 if title_resp.clicked() {
@@ -352,7 +352,7 @@ fn draw_video_card(
                 }
                 ui.label(
                     RichText::new(channel)
-                        .size(10.5)
+                        .size(9.5)
                         .color(Color32::from_rgb(170, 170, 170)),
                 );
                 let mut meta = video.duration_label();
@@ -364,7 +364,7 @@ fn draw_video_card(
                 }
                 ui.label(
                     RichText::new(meta)
-                        .size(10.5)
+                        .size(9.5)
                         .color(Color32::from_rgb(170, 170, 170)),
                 );
             });
@@ -704,13 +704,13 @@ impl RustubeApp {
         cc.egui_ctx.style_mut(|style| {
             style
                 .text_styles
-                .insert(egui::TextStyle::Body, egui::FontId::proportional(12.0));
+                .insert(egui::TextStyle::Body, egui::FontId::proportional(11.0));
             style
                 .text_styles
-                .insert(egui::TextStyle::Button, egui::FontId::proportional(12.0));
+                .insert(egui::TextStyle::Button, egui::FontId::proportional(11.0));
             style
                 .text_styles
-                .insert(egui::TextStyle::Small, egui::FontId::proportional(10.0));
+                .insert(egui::TextStyle::Small, egui::FontId::proportional(9.0));
             style.spacing.item_spacing = Vec2::new(8.0, 6.0);
             style.spacing.button_padding = Vec2::new(9.0, 5.0);
             style.visuals.window_stroke = Stroke::new(1.0_f32, Color32::from_rgb(46, 48, 56));
@@ -2033,19 +2033,19 @@ impl RustubeApp {
                     ui.add_sized([34.0, 24.0], egui::Button::new("1x").small());
                     ui.add_sized(
                         [34.0, 24.0],
-                        egui::Button::new(RichText::new("↻").size(12.0)).small(),
+                        egui::Button::new(RichText::new("↻").size(11.0)).small(),
                     );
                     ui.add_sized([34.0, 24.0], egui::Button::new("⛶").small());
                     ui.add_sized([34.0, 24.0], egui::Button::new("📷").small());
                     ui.add_sized([34.0, 24.0], egui::Button::new("⚡").small());
                     ui.add_sized(
                         [34.0, 24.0],
-                        egui::Button::new(RichText::new("HD").size(10.0).strong()).small(),
+                        egui::Button::new(RichText::new("HD").size(9.0).strong()).small(),
                     );
                 });
                 ui.label(
                     RichText::new("No video playing — select a video")
-                        .size(10.0)
+                        .size(9.0)
                         .color(Color32::from_gray(140)),
                 );
             });
@@ -2080,7 +2080,7 @@ impl RustubeApp {
                 && ui
                     .add_sized(
                         [34.0, 28.0],
-                        egui::Button::new(RichText::new("▣").size(12.0)).fill(if pip_active {
+                        egui::Button::new(RichText::new("▣").size(11.0)).fill(if pip_active {
                             Color32::from_rgb(172, 44, 54)
                         } else {
                             Color32::TRANSPARENT
@@ -2119,7 +2119,7 @@ impl RustubeApp {
                 session.speed = next;
                 session.handle.set_speed(next);
             }
-            let loop_btn = egui::Button::new(RichText::new("↻").size(12.0))
+            let loop_btn = egui::Button::new(RichText::new("↻").size(11.0))
                 .fill(if session.loop_on {
                     Color32::from_rgb(172, 44, 54)
                 } else {
@@ -2152,7 +2152,7 @@ impl RustubeApp {
             if ui
                 .add_sized(
                     [34.0, 24.0],
-                    egui::Button::new(RichText::new("⚡").size(12.0)).fill(if perf_open {
+                    egui::Button::new(RichText::new("⚡").size(11.0)).fill(if perf_open {
                         Color32::from_rgb(172, 44, 54)
                     } else {
                         Color32::TRANSPARENT
@@ -2165,7 +2165,7 @@ impl RustubeApp {
             if ui
                 .add_sized(
                     [34.0, 24.0],
-                    egui::Button::new(RichText::new("HD").size(10.0).strong())
+                    egui::Button::new(RichText::new("HD").size(9.0).strong())
                         .fill(Color32::from_rgb(172, 44, 54)),
                 )
                 .clicked()
@@ -2213,7 +2213,7 @@ impl RustubeApp {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Screenshot:")
-                        .size(10.0)
+                        .size(9.0)
                         .color(Color32::from_gray(170)),
                 );
                 for (w, label) in [
@@ -2230,7 +2230,7 @@ impl RustubeApp {
                 }
                 ui.label(
                     RichText::new("px wide → ~/Pictures")
-                        .size(10.0)
+                        .size(9.0)
                         .color(Color32::from_gray(140)),
                 );
             });
@@ -2239,7 +2239,7 @@ impl RustubeApp {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("PiP size:")
-                        .size(10.0)
+                        .size(9.0)
                         .color(Color32::from_gray(170)),
                 );
                 for w in [240u32, 320, 480, 640] {
@@ -2256,7 +2256,7 @@ impl RustubeApp {
                 }
                 ui.label(
                     RichText::new("(or drag the PiP window / its bottom-right corner)")
-                        .size(10.0)
+                        .size(9.0)
                         .color(Color32::from_gray(140)),
                 );
             });
@@ -2485,9 +2485,8 @@ impl RustubeApp {
     }
 
     fn draw_player_panel(&mut self, ctx: &egui::Context) {
-        // On the Watch page the toolbar lives in-page (below the Back
-        // arrow, above the video); the bottom bar only shows while
-        // browsing other tabs with PiP playback running.
+        // On the Watch page the toolbar lives in-page; the bottom bar
+        // only shows while browsing other tabs with PiP playback running.
         if self.current_tab == Tab::Watch || self.player.is_none() {
             return;
         }
@@ -2549,7 +2548,7 @@ impl RustubeApp {
                     );
                     if left
                         .add(
-                            egui::Button::new(RichText::new("☰").size(14.0))
+                            egui::Button::new(RichText::new("☰").size(13.0))
                                 .fill(Color32::TRANSPARENT),
                         )
                         .clicked()
@@ -2562,11 +2561,11 @@ impl RustubeApp {
                         .fill(Color32::from_rgb(255, 0, 51))
                         .inner_margin(egui::Margin::symmetric(6, 3))
                         .show(&mut left, |ui| {
-                            ui.label(RichText::new("▶").color(Color32::WHITE).size(10.0).strong());
+                            ui.label(RichText::new("▶").color(Color32::WHITE).size(9.0).strong());
                         });
                     left.label(
                         RichText::new("Rustube")
-                            .size(15.0)
+                            .size(14.0)
                             .strong()
                             .color(Color32::from_rgb(241, 241, 241)),
                     );
@@ -2709,7 +2708,7 @@ impl RustubeApp {
                                 self.library.subscriptions.len(),
                                 self.library.playlists.len()
                             ))
-                            .size(10.0)
+                            .size(9.0)
                             .color(Color32::from_gray(120)),
                         );
                     }
@@ -2738,7 +2737,7 @@ impl RustubeApp {
                 if ui
                     .add_sized(
                         [40.0, 28.0],
-                        egui::Button::new(RichText::new(icon).size(14.0)).fill(fill),
+                        egui::Button::new(RichText::new(icon).size(13.0)).fill(fill),
                     )
                     .clicked()
                 {
@@ -2757,7 +2756,7 @@ impl RustubeApp {
             if selected || response.hovered() {
                 painter.rect_filled(rect, egui::CornerRadius::same(3), fill);
             }
-            let font = egui::FontId::proportional(12.0);
+            let font = egui::FontId::proportional(11.0);
             let text_color = Color32::from_rgb(241, 241, 241);
             let icon_galley = painter.layout_no_wrap(icon.to_owned(), font.clone(), text_color);
             painter.galley(
@@ -2841,7 +2840,7 @@ impl RustubeApp {
         subscribe_index: &mut Option<usize>,
     ) {
         let title_resp = ui.add(
-            egui::Label::new(RichText::new(video.title.as_str()).size(14.0).strong())
+            egui::Label::new(RichText::new(video.title.as_str()).size(13.0).strong())
                 .sense(egui::Sense::click()),
         );
         if title_resp.clicked() {
@@ -2859,7 +2858,7 @@ impl RustubeApp {
         };
         ui.label(
             RichText::new(meta)
-                .size(11.0)
+                .size(10.0)
                 .color(Color32::from_rgb(170, 170, 170)),
         );
         ui.add_space(4.0);
@@ -2872,7 +2871,7 @@ impl RustubeApp {
             draw_avatar(ui, channel, 22.0);
             ui.label(
                 RichText::new(channel)
-                    .size(11.0)
+                    .size(10.0)
                     .color(Color32::from_rgb(170, 170, 170)),
             );
         });
@@ -2895,7 +2894,7 @@ impl RustubeApp {
             }
             ui.label(
                 RichText::new(extra.join(" · "))
-                    .size(11.0)
+                    .size(10.0)
                     .color(Color32::from_rgb(170, 170, 170)),
             );
         }
@@ -2972,7 +2971,7 @@ impl RustubeApp {
         }
         ui.label(
             RichText::new(kind.title())
-                .size(16.0)
+                .size(15.0)
                 .strong()
                 .color(Color32::from_rgb(241, 241, 241)),
         );
@@ -3024,7 +3023,7 @@ impl RustubeApp {
     fn draw_history(&mut self, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(format!("Watch history ({})", self.library.history.len()))
-                .size(16.0)
+                .size(15.0)
                 .strong()
                 .color(Color32::from_rgb(241, 241, 241)),
         );
@@ -3095,7 +3094,7 @@ impl RustubeApp {
                 ui.vertical(|ui| {
                     ui.set_width((ui.available_width() - 60.0).max(120.0));
                     let resp = ui.add(
-                        egui::Label::new(RichText::new(video.title.as_str()).size(12.5).strong())
+                        egui::Label::new(RichText::new(video.title.as_str()).size(11.5).strong())
                             .sense(egui::Sense::click()),
                     );
                     if resp.clicked() {
@@ -3113,7 +3112,7 @@ impl RustubeApp {
                     };
                     ui.label(
                         RichText::new(format!("{author}{when}"))
-                            .size(11.0)
+                            .size(10.0)
                             .color(Color32::from_rgb(170, 170, 170)),
                     );
                     if let (Some(progress), Some(duration)) = (entry.watch_progress, entry.duration)
@@ -3126,7 +3125,7 @@ impl RustubeApp {
                                     "{} watched",
                                     crate::player::format_time(progress)
                                 ))
-                                .size(10.5)
+                                .size(9.5)
                                 .color(Color32::from_gray(150)),
                             );
                         }
@@ -3156,7 +3155,7 @@ impl RustubeApp {
     fn draw_playlists(&mut self, ui: &mut egui::Ui) {
         ui.label(
             RichText::new("Playlists")
-                .size(16.0)
+                .size(15.0)
                 .strong()
                 .color(Color32::from_rgb(241, 241, 241)),
         );
@@ -3180,7 +3179,7 @@ impl RustubeApp {
             ui.horizontal(|ui| {
                 let chip = |ui: &mut egui::Ui, label: &str, selected: bool| -> bool {
                     ui.add(
-                        egui::Button::new(RichText::new(label).size(11.0))
+                        egui::Button::new(RichText::new(label).size(10.0))
                             .fill(if selected {
                                 Color32::from_rgb(241, 241, 241)
                             } else {
@@ -3199,7 +3198,7 @@ impl RustubeApp {
                 }
                 ui.label(
                     RichText::new("Latest from your subscriptions")
-                        .size(10.0)
+                        .size(9.0)
                         .color(Color32::from_gray(140)),
                 );
             });
@@ -3218,7 +3217,7 @@ impl RustubeApp {
                 ui.label(
                     RichText::new("Search for videos above, or import your legacy FreeTube data (Settings) to fill Home with your subscriptions.")
                         .color(Color32::from_gray(160))
-                        .size(12.0),
+                        .size(11.0),
                 );
             } else if let Some(video) = self.draw_video_grid(ui, &snapshot) {
                 self.open_watch(video, snapshot);
@@ -3330,7 +3329,7 @@ impl RustubeApp {
     fn draw_feed(&mut self, ui: &mut egui::Ui) {
         ui.label(
             RichText::new("Subscriptions")
-                .size(16.0)
+                .size(15.0)
                 .strong()
                 .color(Color32::from_rgb(241, 241, 241)),
         );
@@ -3345,7 +3344,7 @@ impl RustubeApp {
                 self.active_channel_ids().len(),
                 profile_name
             ))
-            .size(11.0)
+            .size(10.0)
             .color(Color32::from_gray(160)),
         );
         ui.add_space(8.0);
@@ -3366,7 +3365,7 @@ impl RustubeApp {
             if !self.feed_status.is_empty() {
                 ui.label(
                     RichText::new(&self.feed_status)
-                        .size(10.0)
+                        .size(9.0)
                         .color(Color32::from_gray(160)),
                 );
             }
@@ -3432,7 +3431,6 @@ impl RustubeApp {
             .as_ref()
             .is_some_and(|cid| self.library.subscriptions.iter().any(|c| &c.id == cid));
 
-        let mut back = false;
         let mut play = false;
         let mut download = false;
         let mut list = false;
@@ -3443,10 +3441,6 @@ impl RustubeApp {
         let mut load_comments_clicked = false;
         let mut player_actions: Option<PlayerActions> = None;
 
-        if ui.small_button("← Back").clicked() {
-            back = true;
-        }
-        ui.add_space(6.0);
         let avail = ui.available_width();
         let stacked = avail < 900.0;
         let left_w = if stacked { avail } else { avail * 0.67 };
@@ -3537,7 +3531,7 @@ impl RustubeApp {
                     );
                     let galley = painter.layout_no_wrap(
                         "▶ Now playing in mpv — controls in the bar below".to_owned(),
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(11.0),
                         Color32::WHITE,
                     );
                     painter.galley(
@@ -3561,7 +3555,7 @@ impl RustubeApp {
                     painter.rect_filled(btn_rect, egui::CornerRadius::same(3), fill);
                     let galley = painter.layout_no_wrap(
                         "▶ Play".to_owned(),
-                        egui::FontId::proportional(14.0),
+                        egui::FontId::proportional(13.0),
                         Color32::WHITE,
                     );
                     painter.galley(
@@ -3596,14 +3590,14 @@ impl RustubeApp {
                 ui.add_space(18.0);
                 ui.label(
                     RichText::new(display_title.as_str())
-                        .size(15.0)
+                        .size(14.0)
                         .strong()
                         .color(Color32::from_rgb(241, 241, 241)),
                 );
                 if using_dearrow_title {
                     ui.label(
                         RichText::new(format!("DeArrow title · original: {}", current.title))
-                            .size(10.0)
+                            .size(9.0)
                             .color(Color32::from_gray(140)),
                     );
                 }
@@ -3617,7 +3611,7 @@ impl RustubeApp {
                     draw_avatar(ui, channel, 36.0);
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(channel).size(12.5).strong());
+                        ui.label(RichText::new(channel).size(11.5).strong());
                         let sub_meta = match (current.view_count, current.timestamp) {
                             (Some(v), Some(ts)) => {
                                 format!("{} views · {}", fmt_compact(v), age_label(ts))
@@ -3627,7 +3621,7 @@ impl RustubeApp {
                         };
                         ui.label(
                             RichText::new(sub_meta)
-                                .size(10.0)
+                                .size(9.0)
                                 .color(Color32::from_rgb(170, 170, 170)),
                         );
                     });
@@ -3658,7 +3652,7 @@ impl RustubeApp {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let pill = |ui: &mut egui::Ui, label: &str| -> bool {
                             ui.add(
-                                egui::Button::new(RichText::new(label).size(11.0))
+                                egui::Button::new(RichText::new(label).size(10.0))
                                     .fill(Color32::from_rgb(39, 39, 39))
                                     .corner_radius(egui::CornerRadius::same(3)),
                             )
@@ -3686,7 +3680,7 @@ impl RustubeApp {
                             ui.set_width(left_w - 24.0);
                             if !current.chapters.is_empty() {
                                 ui.add_space(6.0);
-                                ui.label(RichText::new("Chapters").strong().size(11.5));
+                                ui.label(RichText::new("Chapters").strong().size(10.5));
                                 for ch in &current.chapters {
                                     ui.label(
                                         RichText::new(format!(
@@ -3694,7 +3688,7 @@ impl RustubeApp {
                                             crate::player::format_time(ch.start),
                                             ch.title
                                         ))
-                                        .size(11.0)
+                                        .size(10.0)
                                         .color(Color32::from_rgb(220, 220, 220)),
                                     );
                                 }
@@ -3704,13 +3698,13 @@ impl RustubeApp {
                                 ui.horizontal(|ui| {
                                     ui.label(
                                         RichText::new("Captions:")
-                                            .size(11.0)
+                                            .size(10.0)
                                             .color(Color32::from_rgb(220, 220, 220)),
                                     );
                                     for lang in &current.caption_languages {
                                         let selected = self.settings.caption_lang == *lang;
                                         let btn = egui::Button::new(
-                                            RichText::new(lang.as_str()).size(10.0),
+                                            RichText::new(lang.as_str()).size(9.0),
                                         )
                                         .fill(if selected {
                                             Color32::from_rgb(241, 241, 241)
@@ -3730,7 +3724,7 @@ impl RustubeApp {
                                 });
                                 ui.label(
                                     RichText::new("Applies on next Play (mpv --sub-lang).")
-                                        .size(10.0)
+                                        .size(9.0)
                                         .color(Color32::from_rgb(160, 160, 160)),
                                 );
                             }
@@ -3741,7 +3735,7 @@ impl RustubeApp {
                 ui.add_space(6.0);
                 // Comments (loaded on demand via yt-dlp extraction).
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Comments").size(12.5).strong());
+                    ui.label(RichText::new("Comments").size(11.5).strong());
                     if self.comments_loading {
                         ui.spinner();
                         ui.label("Loading comments…");
@@ -3750,7 +3744,7 @@ impl RustubeApp {
                     {
                         ui.label(
                             RichText::new(format!("({})", self.comments.len()))
-                                .size(10.0)
+                                .size(9.0)
                                 .color(Color32::from_gray(160)),
                         );
                         if ui.small_button("↻ Reload").clicked() {
@@ -3786,8 +3780,8 @@ impl RustubeApp {
                                         if let Some(ts) = comment.time {
                                             head.push_str(&format!(" · {}", age_label(ts)));
                                         }
-                                        ui.label(RichText::new(head).size(10.0).strong());
-                                        ui.label(RichText::new(comment.text.as_str()).size(11.0));
+                                        ui.label(RichText::new(head).size(9.0).strong());
+                                        ui.label(RichText::new(comment.text.as_str()).size(10.0));
                                     });
                                 });
                                 ui.add_space(8.0);
@@ -3799,7 +3793,7 @@ impl RustubeApp {
         let mut draw_right = |ui: &mut egui::Ui| {
             ui.vertical(|ui| {
                 // Up-next rail.
-                ui.label(RichText::new("Up next").size(12.5).strong());
+                ui.label(RichText::new("Up next").size(11.5).strong());
                 ui.add_space(8.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -3820,7 +3814,7 @@ impl RustubeApp {
                                     ui.set_width(ui.available_width());
                                     let resp = ui.add(
                                         egui::Label::new(
-                                            RichText::new(video.title.as_str()).size(12.0).strong(),
+                                            RichText::new(video.title.as_str()).size(11.0).strong(),
                                         )
                                         .sense(egui::Sense::click()),
                                     );
@@ -3834,7 +3828,7 @@ impl RustubeApp {
                                     };
                                     ui.label(
                                         RichText::new(channel)
-                                            .size(10.0)
+                                            .size(9.0)
                                             .color(Color32::from_rgb(170, 170, 170)),
                                     );
                                     let meta = match (video.view_count, video.timestamp) {
@@ -3845,7 +3839,7 @@ impl RustubeApp {
                                     };
                                     ui.label(
                                         RichText::new(meta)
-                                            .size(10.0)
+                                            .size(9.0)
                                             .color(Color32::from_rgb(170, 170, 170)),
                                     );
                                 });
@@ -3857,7 +3851,7 @@ impl RustubeApp {
                                 RichText::new(
                                     "Nothing queued — play a video from Home or Subscriptions.",
                                 )
-                                .size(11.0)
+                                .size(10.0)
                                 .color(Color32::from_gray(160)),
                             );
                         }
@@ -3898,9 +3892,6 @@ impl RustubeApp {
                 Err(error) => self.error_message = Some(error.to_string()),
             }
         }
-        if back {
-            self.current_tab = Tab::Search;
-        }
         if play {
             self.play_video(&current);
         }
@@ -3940,10 +3931,10 @@ impl RustubeApp {
     }
 
     fn draw_downloads(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Downloads").size(16.0).strong());
+        ui.label(RichText::new("Downloads").size(15.0).strong());
         ui.label(
             RichText::new(self.settings.download_directory.clone())
-                .size(10.0)
+                .size(9.0)
                 .color(Color32::from_gray(145)),
         );
         ui.add_space(14.0);
@@ -3968,7 +3959,7 @@ impl RustubeApp {
                         } else {
                             Color32::from_gray(155)
                         };
-                        ui.label(RichText::new(task.status.clone()).size(10.0).color(color));
+                        ui.label(RichText::new(task.status.clone()).size(9.0).color(color));
                     });
                 ui.add_space(6.0);
             }
@@ -4144,10 +4135,10 @@ impl RustubeApp {
     }
 
     fn draw_library(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Local library").size(16.0).strong());
+        ui.label(RichText::new("Local library").size(15.0).strong());
         ui.label(
             RichText::new("Downloaded files, imported subscriptions and locally recorded history.")
-                .size(11.0)
+                .size(10.0)
                 .color(Color32::from_gray(145)),
         );
         ui.add_space(10.0);
@@ -4319,13 +4310,13 @@ impl RustubeApp {
     }
 
     fn draw_settings(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Settings").size(16.0).strong());
+        ui.label(RichText::new("Settings").size(15.0).strong());
         ui.add_space(12.0);
         ui.label(RichText::new("Download directory").strong());
         ui.text_edit_singleline(&mut self.download_directory_edit);
         ui.label(
             RichText::new("Use an absolute path. yt-dlp writes files directly to this directory.")
-                .size(10.0)
+                .size(9.0)
                 .color(Color32::from_gray(140)),
         );
         ui.add_space(10.0);
@@ -4362,7 +4353,7 @@ impl RustubeApp {
         });
         ui.label(
             RichText::new("H.264 is preferred at or below the cap so Intel iGPUs without AV1/VP9 hardware decode do not fall back to software decoding. Applies to the next Play/Download; press Save settings to persist.")
-                .size(10.0)
+                .size(9.0)
                 .color(Color32::from_gray(140)),
         );
         ui.add_space(8.0);
@@ -4372,7 +4363,7 @@ impl RustubeApp {
         );
         ui.label(
             RichText::new("Marks sponsor/intro/outro segments as chapters in downloads and mpv playback. Press Save settings to persist.")
-                .size(10.0)
+                .size(9.0)
                 .color(Color32::from_gray(140)),
         );
         ui.add_space(8.0);
@@ -4390,7 +4381,7 @@ impl RustubeApp {
         });
         ui.label(
             RichText::new("Host only, e.g. inv.nadeko.net (https assumed). Press Save settings to persist all of the above.")
-                .size(10.0)
+                .size(9.0)
                 .color(Color32::from_gray(140)),
         );
 
@@ -4405,7 +4396,7 @@ impl RustubeApp {
                 self.library.history.len(),
                 importer::legacy_user_data_dir().display()
             ))
-            .size(10.0)
+            .size(9.0)
             .color(Color32::from_gray(140)),
         );
         let importing = self.import_receiver.is_some();
@@ -4563,7 +4554,7 @@ impl eframe::App for RustubeApp {
                         if let Some(error) = &self.error_message {
                             ui.label(
                                 RichText::new(error.clone())
-                                    .size(10.0)
+                                    .size(9.0)
                                     .color(Color32::from_rgb(240, 120, 110)),
                             );
                         }
