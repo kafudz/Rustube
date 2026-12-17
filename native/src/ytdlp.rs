@@ -755,6 +755,10 @@ pub(crate) fn http_get(url: &str, max_secs: u32, max_bytes: u64) -> Result<Vec<u
     let output = command
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--max-time",
             &max_secs.to_string(),
             "--max-filesize",
@@ -930,7 +934,7 @@ mod tests {
     fn download_parses_progress_from_stdout() {
         use std::sync::{atomic::AtomicBool, mpsc, Arc};
 
-        let dir = std::env::temp_dir().join(format!("freetube-ytdlp-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rustube-ytdlp-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let stub = dir.join("yt-dlp-stub");
         std::fs::write(
@@ -1003,7 +1007,7 @@ mod tests {
             atomic::{AtomicBool, Ordering},
             Arc,
         };
-        let dir = std::env::temp_dir().join(format!("freetube-cancel-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rustube-cancel-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let stub = dir.join("yt-dlp-sleep");
         std::fs::write(&stub, "#!/bin/sh\nsleep 30\n").unwrap();

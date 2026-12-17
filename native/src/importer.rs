@@ -469,7 +469,7 @@ mod tests {
         static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir =
-            std::env::temp_dir().join(format!("freetube-importer-test-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("rustube-importer-test-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, lines) in lines_by_file {
             let mut file = std::fs::File::create(dir.join(name)).unwrap();

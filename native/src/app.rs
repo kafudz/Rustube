@@ -1194,7 +1194,17 @@ impl RustubeApp {
         #[cfg(unix)]
         let ipc_path = {
             self.mpv_counter = self.mpv_counter.wrapping_add(1);
-            let path = std::env::temp_dir().join(format!(
+            // Per-user runtime dir (0700): a predictable /tmp socket
+            // name could be pre-bound by another local user to take
+            // over playback control.
+            let runtime = dirs::runtime_dir();
+            let base = runtime.clone().unwrap_or_else(std::env::temp_dir);
+            if runtime.is_some() {
+                let _ = std::fs::create_dir_all(&base);
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700));
+            }
+            let path = base.join(format!(
                 "rustube-mpv-{}-{}.sock",
                 std::process::id(),
                 self.mpv_counter
@@ -1895,6 +1905,10 @@ impl RustubeApp {
                 let result = std::process::Command::new("curl")
                     .args([
                         "-fsSL",
+                        "--proto",
+                        "=https",
+                        "--proto-redir",
+                        "=https",
                         "--max-time",
                         "15",
                         "--max-filesize",
