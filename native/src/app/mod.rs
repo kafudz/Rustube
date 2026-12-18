@@ -467,6 +467,10 @@ pub struct RustubeApp {
     embed_failed: bool,
     /// Physical-pixel rect of the Watch page player area (last frame).
     video_rect: Option<(i32, i32, u32, u32)>,
+    /// Hysteresis state for the pinned player (see watch.rs capture):
+    /// pin threshold and unpin threshold differ by a dead band so
+    /// wheel jitter at the boundary can't flip the state per-frame.
+    player_pinned: bool,
     /// Previous frame's tab, for auto-PiP transitions.
     prev_tab: Tab,
     /// Counter for unique mpv IPC socket paths.
@@ -819,6 +823,7 @@ impl RustubeApp {
             embed: None,
             embed_failed: false,
             video_rect: None,
+            player_pinned: false,
             prev_tab: Tab::Search,
             mpv_counter: 0,
             pending_seek: 0.0,

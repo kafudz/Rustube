@@ -130,10 +130,18 @@ impl RustubeApp {
                     // (shrunken) pinned video keeps them visible and
                     // clickable. In-flow controls are skipped while
                     // pinned (they'd scroll away under the video).
-                    let pinned = rect.top() < clip.top() - 0.5
-                        && playing_this
-                        && self.embed.is_some()
-                        && !self.pip;
+                    // Hysteresis: pin as soon as the placeholder crosses
+                    // the viewport top; unpin only 8px back past it.
+                    // Without a dead band, scroll jitter at the boundary
+                    // flips pinned<->unpinned per frame (strip inset and
+                    // the in-flow bar toggle with it) — screen shaking.
+                    let pinned_now = if self.player_pinned {
+                        rect.top() < clip.top() + 8.0
+                    } else {
+                        rect.top() < clip.top() - 0.5
+                    };
+                    let pinned = pinned_now && playing_this && self.embed.is_some() && !self.pip;
+                    self.player_pinned = pinned;
                     let inset = if pinned { PINNED_CONTROLS_H } else { 0.0 };
                     let eff_top = rect.top().max(clip.top());
                     let eff_bottom = (eff_top + rect.height() - inset).min(clip.bottom() - inset);
@@ -442,36 +450,30 @@ impl RustubeApp {
                 if self.comments_for.as_deref() == Some(current.id.as_str())
                     && !self.comments.is_empty()
                 {
-                    // Height follows the player area size (thumb_h is the
-                    // 16:9 player height at the current window width):
-                    // comments grow/shrink with the mpv surface.
-                    egui::ScrollArea::vertical()
-                        .id_salt("watch-comments")
-                        .max_height((thumb_h * 0.75).clamp(180.0, 520.0))
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            for comment in &self.comments {
-                                ui.horizontal(|ui| {
-                                    draw_avatar(ui, &comment.author, 28.0);
-                                    ui.vertical(|ui| {
-                                        ui.set_width(ui.available_width());
-                                        let mut head = comment.author.clone();
-                                        if let Some(likes) = comment.likes {
-                                            head.push_str(&format!(
-                                                " · {} likes",
-                                                fmt_compact(likes)
-                                            ));
-                                        }
-                                        if let Some(ts) = comment.time {
-                                            head.push_str(&format!(" · {}", age_label(ts)));
-                                        }
-                                        ui.label(RichText::new(head).size(9.0).strong());
-                                        ui.label(RichText::new(comment.text.as_str()).size(10.0));
-                                    });
-                                });
-                                ui.add_space(8.0);
-                            }
+                    // No nested scroll area: comments flow in the
+                    // page scroll, under the pinned player. A nested
+                    // box sized from available space fed its height
+                    // back into the outer scroll offset (outer page
+                    // unscrollable in wide windows; shaking while
+                    // scrolling to the comments in compact mode).
+                    for comment in &self.comments {
+                        ui.horizontal(|ui| {
+                            draw_avatar(ui, &comment.author, 28.0);
+                            ui.vertical(|ui| {
+                                ui.set_width(ui.available_width());
+                                let mut head = comment.author.clone();
+                                if let Some(likes) = comment.likes {
+                                    head.push_str(&format!(" · {} likes", fmt_compact(likes)));
+                                }
+                                if let Some(ts) = comment.time {
+                                    head.push_str(&format!(" · {}", age_label(ts)));
+                                }
+                                ui.label(RichText::new(head).size(9.0).strong());
+                                ui.label(RichText::new(comment.text.as_str()).size(10.0));
+                            });
                         });
+                        ui.add_space(8.0);
+                    }
                 }
             });
         };
@@ -480,67 +482,63 @@ impl RustubeApp {
                 // Up-next rail.
                 ui.label(RichText::new("Up next").size(11.5).strong());
                 ui.add_space(8.0);
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for video in &queue {
-                            ui.horizontal(|ui| {
-                                let clicked = draw_thumbnail(
-                                    ui,
-                                    video,
-                                    self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
-                                    140.0,
-                                );
-                                if clicked {
-                                    open_id = Some(video.id.clone());
-                                }
-                                ui.add_space(8.0);
-                                ui.vertical(|ui| {
-                                    ui.set_width(ui.available_width());
-                                    let resp = ui.add(
-                                        egui::Label::new(
-                                            RichText::new(video.title.as_str()).size(11.0).strong(),
-                                        )
-                                        .sense(egui::Sense::click()),
-                                    );
-                                    if resp.clicked() {
-                                        open_id = Some(video.id.clone());
-                                    }
-                                    let channel = if video.uploader.is_empty() {
-                                        "Unknown"
-                                    } else {
-                                        video.uploader.as_str()
-                                    };
-                                    ui.label(
-                                        RichText::new(channel)
-                                            .size(9.0)
-                                            .color(Color32::from_rgb(170, 170, 170)),
-                                    );
-                                    let meta = match (video.view_count, video.timestamp) {
-                                        (Some(v), Some(ts)) => {
-                                            format!("{} · {}", fmt_compact(v), age_label(ts))
-                                        }
-                                        _ => video.duration_label(),
-                                    };
-                                    ui.label(
-                                        RichText::new(meta)
-                                            .size(9.0)
-                                            .color(Color32::from_rgb(170, 170, 170)),
-                                    );
-                                });
-                            });
-                            ui.add_space(10.0);
+                // No nested scroll area (same feedback problem as
+                // the comments box): the rail flows in the page scroll.
+                for video in &queue {
+                    ui.horizontal(|ui| {
+                        let clicked = draw_thumbnail(
+                            ui,
+                            video,
+                            self.thumbnails.get(&video.id).map(|(h, s)| (h, *s)),
+                            140.0,
+                        );
+                        if clicked {
+                            open_id = Some(video.id.clone());
                         }
-                        if queue.is_empty() {
-                            ui.label(
-                                RichText::new(
-                                    "Nothing queued — play a video from Home or Subscriptions.",
+                        ui.add_space(8.0);
+                        ui.vertical(|ui| {
+                            ui.set_width(ui.available_width());
+                            let resp = ui.add(
+                                egui::Label::new(
+                                    RichText::new(video.title.as_str()).size(11.0).strong(),
                                 )
-                                .size(10.0)
-                                .color(Color32::from_gray(160)),
+                                .sense(egui::Sense::click()),
                             );
-                        }
+                            if resp.clicked() {
+                                open_id = Some(video.id.clone());
+                            }
+                            let channel = if video.uploader.is_empty() {
+                                "Unknown"
+                            } else {
+                                video.uploader.as_str()
+                            };
+                            ui.label(
+                                RichText::new(channel)
+                                    .size(9.0)
+                                    .color(Color32::from_rgb(170, 170, 170)),
+                            );
+                            let meta = match (video.view_count, video.timestamp) {
+                                (Some(v), Some(ts)) => {
+                                    format!("{} · {}", fmt_compact(v), age_label(ts))
+                                }
+                                _ => video.duration_label(),
+                            };
+                            ui.label(
+                                RichText::new(meta)
+                                    .size(9.0)
+                                    .color(Color32::from_rgb(170, 170, 170)),
+                            );
+                        });
                     });
+                    ui.add_space(10.0);
+                }
+                if queue.is_empty() {
+                    ui.label(
+                        RichText::new("Nothing queued — play a video from Home or Subscriptions.")
+                            .size(10.0)
+                            .color(Color32::from_gray(160)),
+                    );
+                }
             });
         };
         if stacked {
@@ -571,7 +569,10 @@ impl RustubeApp {
                     .order(egui::Order::Foreground)
                     .show(ui.ctx(), |ui| {
                         egui::Frame::default()
-                            .fill(Color32::from_black_alpha(215))
+                            // Opaque (not alpha-blended): translucent
+                            // text ghosting through while it scrolls
+                            // beneath read as flicker/shaking.
+                            .fill(Color32::from_rgb(20, 20, 23))
                             .inner_margin(egui::Margin::symmetric(8, 4))
                             .show(ui, |ui| {
                                 ui.set_width((strip.width() - 16.0).max(0.0));
