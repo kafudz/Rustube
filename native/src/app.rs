@@ -3478,20 +3478,40 @@ impl RustubeApp {
                     // products, so rounding can never place the embed
                     // outside the painted rect at any size/position
                     // (max error 0.5px, within the painter AA fringe).
+                    //
+                    // Sticky pin: clamp the target to the scroll
+                    // viewport (just below the header panel). Without
+                    // this, scrolling the page up (e.g. down to the
+                    // comments) moves the placeholder above the header
+                    // and sync's window-bounds clamp parked the embed
+                    // at y=0, painting the video over the search pill.
+                    // Clamping the top to the viewport top instead pins
+                    // the player under the header while the rest of the
+                    // page (title, comments) scrolls beneath it, and it
+                    // stays put when async comment loading changes the
+                    // content height below it. The bottom clamp keeps a
+                    // taller-than-viewport player off the status bar.
+                    let clip = ui.clip_rect();
+                    let eff_top = rect.top().max(clip.top());
+                    let eff_bottom = (eff_top + rect.height()).min(clip.bottom());
                     let left = (rect.left() * ppi).round() as i32;
-                    let top = (rect.top() * ppi).round() as i32;
+                    let top = (eff_top * ppi).round() as i32;
                     let right = (rect.right() * ppi).round() as i32;
-                    let bottom = (rect.bottom() * ppi).round() as i32;
+                    let bottom = (eff_bottom * ppi).round() as i32;
                     let w = (right - left).max(0) as u32;
                     let h = (bottom - top).max(0) as u32;
-                    captured_rect = Some((left, top, w, h));
+                    captured_rect = if w > 0 && h > 0 {
+                        Some((left, top, w, h))
+                    } else {
+                        None
+                    };
                     if let Some(embed) = &self.embed {
                         let logical_w = ui.ctx().screen_rect().width();
                         let collapsed_eff = self.sidebar_collapsed || logical_w < 720.0;
                         let sidebar_w = if collapsed_eff { 56.0 } else { 168.0 };
                         embed.set_basis(crate::player::EmbedBasis {
                             dx: rect.left() - sidebar_w,
-                            top: rect.top(),
+                            top: eff_top,
                             manual_collapsed: self.sidebar_collapsed,
                             ppp: ppi,
                             avail,
