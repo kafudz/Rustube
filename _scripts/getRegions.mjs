@@ -1,7 +1,7 @@
 /**
  * This script updates the files in static/geolocations with the available locations on YouTube.
  *
- * It tries to map every active Rustube language (static/locales/activelocales.json)
+ * It tries to map every active Veytune language (static/locales/activelocales.json)
  * to it's equivalent on YouTube.
  *
  * It then uses those language mappings,
@@ -33,7 +33,7 @@ const youTubeLanguages = initialResponse.data.actions[0].openPopupAction.popup.m
     return compactLinkRenderer.serviceEndpoint.signalServiceEndpoint.actions[0].selectLanguageCommand.hl
   })
 
-// map Rustube languages to their YouTube equivalents
+// map Veytune languages to their YouTube equivalents
 
 const foundLanguageNames = ['en-US']
 const unusedYouTubeLanguageNames = []
@@ -102,10 +102,10 @@ languagesToScrape.push({
   rustTube: 'pt-BR'
 })
 
-console.log("Active Rustube languages that aren't available on YouTube:")
+console.log("Active Veytune languages that aren't available on YouTube:")
 console.log(activeLanguages.filter(lang => !foundLanguageNames.includes(lang)).sort())
 
-console.log("YouTube languages that don't have an equivalent active Rustube language:")
+console.log("YouTube languages that don't have an equivalent active Veytune language:")
 console.log(unusedYouTubeLanguageNames.sort())
 
 // Scrape the location menu in various languages and write files to the file system
@@ -149,14 +149,14 @@ function processGeolocations(rustTubeLanguage, youTubeLanguage, response) {
       }
     })
 
-  const normalisedRustubeLanguage = rustTubeLanguage.replace('_', '-')
+  const normalisedVeytuneLanguage = rustTubeLanguage.replace('_', '-')
 
   // give Intl.Collator 4 locales, in the hopes that it supports one of them
   // deduplicate the list so it doesn't have to do duplicate work
   const localeSet = new Set()
-  localeSet.add(normalisedRustubeLanguage)
+  localeSet.add(normalisedVeytuneLanguage)
   localeSet.add(youTubeLanguage)
-  localeSet.add(normalisedRustubeLanguage.split('-')[0])
+  localeSet.add(normalisedVeytuneLanguage.split('-')[0])
   localeSet.add(youTubeLanguage.split('-')[0])
 
   const locales = Array.from(localeSet)

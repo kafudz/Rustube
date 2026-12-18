@@ -86,12 +86,14 @@ fn str_field<'a>(doc: &'a Value, key: &str) -> &'a str {
 
 /// Directory the Electron app used for its NeDB stores.
 ///
-/// `FREETUBE_LEGACY_USER_DATA` overrides it (portable builds / tests).
+/// `VEYTUNE_LEGACY_USER_DATA` overrides it (portable builds / tests);
+/// the pre-rename `RUSTUBE_`/`FREETUBE_` spellings are still honoured.
 /// Otherwise: `<config_dir>/FreeTube`, which matches Electron's `userData`
 /// on Linux (`~/.config/FreeTube`), macOS
 /// (`~/Library/Application Support/FreeTube`) and Windows (`%APPDATA%\FreeTube`).
 pub fn legacy_user_data_dir() -> PathBuf {
-    if let Some(override_path) = std::env::var_os("RUSTUBE_LEGACY_USER_DATA")
+    if let Some(override_path) = std::env::var_os("VEYTUNE_LEGACY_USER_DATA")
+        .or_else(|| std::env::var_os("RUSTUBE_LEGACY_USER_DATA"))
         .or_else(|| std::env::var_os("FREETUBE_LEGACY_USER_DATA"))
     {
         return PathBuf::from(override_path);
@@ -469,7 +471,7 @@ mod tests {
         static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir =
-            std::env::temp_dir().join(format!("rustube-importer-test-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("veytune-importer-test-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, lines) in lines_by_file {
             let mut file = std::fs::File::create(dir.join(name)).unwrap();

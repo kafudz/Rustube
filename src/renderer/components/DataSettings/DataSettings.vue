@@ -189,12 +189,12 @@ const SUBSCRIPTIONS_PROMPT_VALUES = [
 ]
 
 const exportSubscriptionsPromptNames = computed(() => {
-  const exportRustube = t('Settings.Data Settings.Export Rustube')
+  const exportVeytune = t('Settings.Data Settings.Export Veytune')
   const exportYouTube = t('Settings.Data Settings.Export YouTube')
   const exportNewPipe = t('Settings.Data Settings.Export NewPipe')
 
   return [
-    `${exportRustube} (.db)`,
+    `${exportVeytune} (.db)`,
     `${exportYouTube} (.csv)`,
     `${exportYouTube} (.json)`,
     `${exportYouTube} (.opml)`,
@@ -237,7 +237,7 @@ async function importSubscriptions() {
   if (filename.endsWith('.csv')) {
     importCsvYouTubeSubscriptions(content)
   } else if (filename.endsWith('.db')) {
-    importRustubeSubscriptions(content)
+    importVeytuneSubscriptions(content)
   } else if (filename.endsWith('.opml') || filename.endsWith('.xml')) {
     importOpmlYouTubeSubscriptions(content)
   } else if (filename.endsWith('.json')) {
@@ -271,7 +271,7 @@ function isChannelSubscribed(channelId, subscriptions) {
 /**
  * @param {any[]} oldData
  */
-function convertOldRustubeFormatToNew(oldData) {
+function convertOldVeytuneFormatToNew(oldData) {
   const convertedData = []
   for (const channel of oldData) {
     const listOfProfilesAlreadyAdded = []
@@ -305,15 +305,15 @@ function convertOldRustubeFormatToNew(oldData) {
 /**
  * @param {string} textDecode
  */
-function importRustubeSubscriptions(textDecode) {
+function importVeytuneSubscriptions(textDecode) {
   textDecode = textDecode.split('\n')
   textDecode.pop()
   textDecode = textDecode.map(data => JSON.parse(data))
 
   const firstEntry = textDecode[0]
   if (firstEntry.channelId && firstEntry.channelName && firstEntry.channelThumbnail && firstEntry._id && firstEntry.profile) {
-    // Old Rustube subscriptions format detected, so convert it to the new one:
-    textDecode = convertOldRustubeFormatToNew(textDecode)
+    // Old Veytune subscriptions format detected, so convert it to the new one:
+    textDecode = convertOldVeytuneFormatToNew(textDecode)
   }
 
   const requiredKeys = [
@@ -611,7 +611,7 @@ function exportSubscriptions(option) {
 
   switch (option) {
     case 'freetube':
-      exportRustubeSubscriptions()
+      exportVeytuneSubscriptions()
       break
     case 'youtubenew':
       exportCsvYouTubeSubscriptions()
@@ -628,7 +628,7 @@ function exportSubscriptions(option) {
   }
 }
 
-async function exportRustubeSubscriptions() {
+async function exportVeytuneSubscriptions() {
   const subscriptionsDb = profileList.value.map((profile) => {
     return JSON.stringify(profile)
   }).join('\n') + '\n'// a trailing line is expected
@@ -783,7 +783,7 @@ const WATCH_SEARCH_HISTORY_PROMPT_VALUES = [
 ]
 
 const exportWatchSearchHistoryPromptNames = computed(() => [
-  `${t('Settings.Data Settings.Export Rustube')} (.db)`,
+  `${t('Settings.Data Settings.Export Veytune')} (.db)`,
   `${t('Settings.Data Settings.Export YouTube')} (.json)`,
   t('Close')
 ])
@@ -823,7 +823,7 @@ async function importWatchHistory() {
   const { filename, content } = response
 
   if (filename.endsWith('.db')) {
-    importRustubeWatchHistory(content.split('\n'))
+    importVeytuneWatchHistory(content.split('\n'))
   } else if (filename.endsWith('.json')) {
     importYouTubeWatchHistory(JSON.parse(content))
   }
@@ -832,7 +832,7 @@ async function importWatchHistory() {
 /**
  * @param {string[]} textDecode
  */
-async function importRustubeWatchHistory(textDecode) {
+async function importVeytuneWatchHistory(textDecode) {
   textDecode.pop()
 
   const requiredKeys = [
@@ -888,7 +888,7 @@ async function importRustubeWatchHistory(textDecode) {
       showToast(t('Settings.Data Settings.History object has insufficient data, skipping item'))
       console.error('Missing Keys: ', missingKeys, historyData)
     } else {
-      // Rustube history export does not have this data if the video was marked as watched manually, setting default value
+      // Veytune history export does not have this data if the video was marked as watched manually, setting default value
       historyObject.description = historyObject.description ?? ''
 
       historyItems.set(historyObject.videoId, historyObject)
@@ -1005,7 +1005,7 @@ async function exportWatchHistory(option) {
 
   switch (option) {
     case 'freetube':
-      exportRustubeWatchHistory()
+      exportVeytuneWatchHistory()
       break
     case 'youtube':
       exportYouTubeWatchHistory()
@@ -1013,7 +1013,7 @@ async function exportWatchHistory(option) {
   }
 }
 
-async function exportRustubeWatchHistory() {
+async function exportVeytuneWatchHistory() {
   const historyDb = historyCacheSorted.value.map((historyEntry) => {
     return JSON.stringify(historyEntry)
   }).join('\n') + '\n'
@@ -1321,7 +1321,7 @@ async function importSearchHistory() {
   const { filename, content } = response
 
   if (filename.endsWith('.db')) {
-    importRustubeSearchHistory(content.split('\n'))
+    importVeytuneSearchHistory(content.split('\n'))
   } else if (filename.endsWith('.json')) {
     importYouTubeSearchHistory(JSON.parse(content))
   }
@@ -1330,7 +1330,7 @@ async function importSearchHistory() {
 /**
  * @param {string[]} textDecode
  */
-async function importRustubeSearchHistory(textDecode) {
+async function importVeytuneSearchHistory(textDecode) {
   textDecode.pop()
 
   // deep copy so we don't get errors from Electron when we try to pass reactive objects through the IPC channels
@@ -1419,7 +1419,7 @@ async function exportSearchHistory(option) {
 
   switch (option) {
     case 'freetube':
-      exportRustubeSearchHistory()
+      exportVeytuneSearchHistory()
       break
     case 'youtube':
       exportYouTubeSearchHistory()
@@ -1427,7 +1427,7 @@ async function exportSearchHistory(option) {
   }
 }
 
-async function exportRustubeSearchHistory() {
+async function exportVeytuneSearchHistory() {
   const historyDb = searchHistoryEntries.value.map((entry) => {
     return JSON.stringify(entry)
   }).join('\n') + '\n'

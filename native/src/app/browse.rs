@@ -3,7 +3,7 @@
 
 use super::*;
 
-impl RustubeApp {
+impl VeytuneApp {
     pub(super) fn draw_header(&mut self, ctx: &egui::Context) {
         let mut submit = false;
         let mut go_feed = false;
@@ -54,7 +54,7 @@ impl RustubeApp {
                             ui.label(RichText::new("▶").color(Color32::WHITE).size(9.0).strong());
                         });
                     left.label(
-                        RichText::new("Rustube")
+                        RichText::new("Veytune")
                             .size(14.0)
                             .strong()
                             .color(Color32::from_rgb(241, 241, 241)),

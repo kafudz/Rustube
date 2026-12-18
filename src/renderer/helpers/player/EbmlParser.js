@@ -1,5 +1,5 @@
 // Based on https://github.com/shaka-project/shaka-player/blob/main/lib/dash/ebml_parser.js
-// Adapted for use in Rustube:
+// Adapted for use in Veytune:
 // - General changes such as removing Closure compiler specific stuff
 
 import shaka from 'shaka-player'

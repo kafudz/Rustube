@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl RustubeApp {
+impl VeytuneApp {
     pub(super) fn draw_playlists(&mut self, ui: &mut egui::Ui) {
         ui.label(
             RichText::new("Playlists")

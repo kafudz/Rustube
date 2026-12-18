@@ -74,30 +74,44 @@ fn default_download_dir() -> String {
 fn config_subdir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
-        .join("rustube")
+        .join("veytune")
 }
 
-/// Pre-rename config dir (`freetube-native`, ≤0.1.0). Read as a fallback
-/// so existing users keep their settings/library after the rename;
-/// writes always go to the new location.
-fn legacy_config_subdir() -> PathBuf {
-    dirs::config_dir()
-        .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")))
-        .join("freetube-native")
+/// Pre-rename config dirs (`rustube`, ≤0.2.x, and `freetube-native`,
+/// ≤0.1.0). Read as fallbacks so existing users keep their
+/// settings/library after the renames; writes always go to the new
+/// location.
+fn legacy_config_subdirs() -> Vec<PathBuf> {
+    let base = dirs::config_dir()
+        .unwrap_or_else(|| dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")));
+    ["rustube", "freetube-native"]
+        .iter()
+        .map(|name| base.join(name))
+        .collect()
 }
 
 fn settings_path() -> PathBuf {
     config_subdir().join("settings.json")
 }
 
-fn existing_settings_path() -> PathBuf {
-    let current = settings_path();
-    let legacy = legacy_config_subdir().join("settings.json");
-    if current.exists() || !legacy.exists() {
-        current
-    } else {
-        legacy
+/// First existing path among the current config dir and the legacy
+/// fallbacks (newest first); the current path when none exist.
+fn existing_config_file(file_name: &str) -> PathBuf {
+    let current = config_subdir().join(file_name);
+    if current.exists() {
+        return current;
     }
+    for legacy in legacy_config_subdirs() {
+        let candidate = legacy.join(file_name);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    current
+}
+
+fn existing_settings_path() -> PathBuf {
+    existing_config_file("settings.json")
 }
 
 pub fn library_path() -> PathBuf {
@@ -105,13 +119,7 @@ pub fn library_path() -> PathBuf {
 }
 
 fn existing_library_path() -> PathBuf {
-    let current = library_path();
-    let legacy = legacy_config_subdir().join("library.json");
-    if current.exists() || !legacy.exists() {
-        current
-    } else {
-        legacy
-    }
+    existing_config_file("library.json")
 }
 
 /// Native replacement for the legacy NeDB stores. Schema v1 held only
@@ -528,10 +536,10 @@ pub fn load_settings() -> Settings {
             // pane yet).
             let backup = path.with_extension("json.corrupt.bak");
             if let Err(e) = fs::copy(&path, &backup) {
-                eprintln!("rustube: corrupt settings ({error}); backup copy failed: {e}");
+                eprintln!("veytune: corrupt settings ({error}); backup copy failed: {e}");
             } else {
                 eprintln!(
-                    "rustube: corrupt settings ({error}); backed up to {} and using defaults",
+                    "veytune: corrupt settings ({error}); backed up to {} and using defaults",
                     backup.display()
                 );
             }
@@ -553,7 +561,7 @@ where
     };
     serde_json::from_slice(&contents).unwrap_or_else(|error| {
         eprintln!(
-            "rustube: corrupt {} ({error}); using empty state",
+            "veytune: corrupt {} ({error}); using empty state",
             path.display()
         );
         T::default()

@@ -282,7 +282,7 @@ async function checkForNewUpdates() {
       // Link usernames to their GitHub profiles
       .replaceAll(/@(\S+)\b/g, '[@$1](https://github.com/$1)')
       // Shorten pull request links to #1234
-      .replaceAll(/https:\/\/github\.com\/RustubeApp\/Rustube\/pull\/(\d+)/g, '[#$1]($&)')
+      .replaceAll(/https:\/\/github\.com\/VeytuneApp\/Veytune\/pull\/(\d+)/g, '[#$1]($&)')
 
     // Add the title
     changelog = `${changelog}`
@@ -610,7 +610,7 @@ const currentInvidiousInstanceUrl = computed(() => store.getters.getCurrentInvid
 
 /**
  * Transforms dragged in-app URLs into YouTube ones, so they they can be dragged into other applications.
- * Cancels the drag operation if the URL is Rustube specific and cannot be transformed e.g. user playlist URLs
+ * Cancels the drag operation if the URL is Veytune specific and cannot be transformed e.g. user playlist URLs
  * @param {DragEvent} event
  */
 function handleDragStart(event) {
@@ -736,7 +736,7 @@ function handleDragStart(event) {
       event.dataTransfer.setData('text/html', html.replaceAll(originalUrlStringEncoded, transformedURLStringEncoded))
     }
   } else {
-    // Cancel the drag operation for Rustube specific URLs that cannot be transformed such as user playlist URLs
+    // Cancel the drag operation for Veytune specific URLs that cannot be transformed such as user playlist URLs
     event.preventDefault()
     event.stopPropagation()
   }

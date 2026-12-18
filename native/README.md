@@ -1,4 +1,4 @@
-# Rustube (Rust)
+# Veytune (Rust)
 
 This directory contains the first native Rust implementation. It does not embed Electron, Chromium, Node.js, or Vue.
 
@@ -47,16 +47,16 @@ Build and run:
 ```sh
 cd native
 cargo build --release
-./target/release/rustube
+./target/release/veytune
 ```
 
 For an Arch Linux package, copy `native/PKGBUILD` and `native/.SRCINFO` to a clean build directory, then run `makepkg -si`. Do not replace the existing root `PKGBUILD`: it continues to package the legacy Electron application until the native implementation reaches feature and data-migration parity.
 
-`yt-dlp` must be in `PATH`, or `RUSTUBE_YT_DLP_PATH` can point to its executable (the pre-rename `FREETUBE_YT_DLP_PATH` is still honoured). `mpv` is needed for playback and `ffmpeg` is recommended for merging separate audio/video streams.
+`yt-dlp` must be in `PATH`, or `VEYTUNE_YT_DLP_PATH` can point to its executable (the pre-rename `RUSTUBE_YT_DLP_PATH`/`FREETUBE_YT_DLP_PATH` are still honoured). `mpv` is needed for playback and `ffmpeg` is recommended for merging separate audio/video streams.
 
 ## Data and privacy
 
-The native implementation stores its settings at the platform configuration directory under `rustube/settings.json`, and imported/recorded library state (subscriptions, profiles, playlists, history, search history, feed cache) in `rustube/library.json` schema v2 (written atomically, with fsync; v1 files load with empty v2 fields). If the new files don't exist yet, the pre-rename `freetube-native/` copies are read as a fallback. The legacy importer (`src/importer.rs`) reads — and only reads — all six NeDB stores from Electron's user-data directory (`RUSTUBE_LEGACY_USER_DATA` overrides the location, e.g. for portable builds; `FREETUBE_LEGACY_USER_DATA` still works); it never modifies, compacts, or deletes them. It imports the subscription cache's `videos` lists only (shorts/liveStreams/community posts have no native equivalent yet). No browser cookies are imported; yt-dlp is invoked with `--ignore-config` for the operations managed directly by this app, except SponsorBlock segment lookup when that opt-in toggle is on. YouTube requests still reveal the connecting IP address to the service, so this client does not make network requests anonymous.
+The native implementation stores its settings at the platform configuration directory under `veytune/settings.json`, and imported/recorded library state (subscriptions, profiles, playlists, history, search history, feed cache) in `veytune/library.json` schema v2 (written atomically, with fsync; v1 files load with empty v2 fields). If the new files don't exist yet, the pre-rename `rustube/` (≤0.2.x) and `freetube-native/` (≤0.1.0) copies are read as fallbacks. The legacy importer (`src/importer.rs`) reads — and only reads — all six NeDB stores from Electron's user-data directory (`VEYTUNE_LEGACY_USER_DATA` overrides the location, e.g. for portable builds; the pre-rename `RUSTUBE_LEGACY_USER_DATA`/`FREETUBE_LEGACY_USER_DATA` still work); it never modifies, compacts, or deletes them. It imports the subscription cache's `videos` lists only (shorts/liveStreams/community posts have no native equivalent yet). No browser cookies are imported; yt-dlp is invoked with `--ignore-config` for the operations managed directly by this app, except SponsorBlock segment lookup when that opt-in toggle is on. YouTube requests still reveal the connecting IP address to the service, so this client does not make network requests anonymous.
 
 ## Security decisions
 

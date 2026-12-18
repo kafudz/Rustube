@@ -97,7 +97,7 @@
         v-else
         class="hiddenVideo"
       >
-        {{ '[' + $t('Channel.Posts.Video hidden by Rustube') + ']' }}
+        {{ '[' + $t('Channel.Posts.Video hidden by Veytune') + ']' }}
       </p>
     </div>
     <div

@@ -1,11 +1,11 @@
 {
 	"dir" : "ltr",
 	"lang" : "de",
-	"name" : "Rustube",
+	"name" : "Veytune",
 	"scope" : "/",
 	"display" : "standalone",
 	"start_url" : "https://app.freetubeapp.io/",
-	"short_name" : "Rustube",
+	"short_name" : "Veytune",
 	"theme_color" : "transparent",
 	"description" : "A description",
 	"orientation" : "any",

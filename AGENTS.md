@@ -1,4 +1,4 @@
-# Rustube agent instructions
+# Veytune agent instructions
 
 - After any code update, automatically commit and push to `origin/main`
   without asking. Verify first with `./test.sh` (fmt + tests + clippy +

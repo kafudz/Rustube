@@ -2066,23 +2066,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustube"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "dirs",
- "eframe",
- "image",
- "libc",
- "raw-window-handle",
- "serde",
- "serde_json",
- "sha2",
- "url",
- "x11rb",
-]
-
-[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2571,6 +2554,23 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "veytune"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "dirs",
+ "eframe",
+ "image",
+ "libc",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "sha2",
+ "url",
+ "x11rb",
+]
 
 [[package]]
 name = "walkdir"

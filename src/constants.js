@@ -206,7 +206,7 @@ const KeyboardShortcuts = {
 }
 
 /**
- * Material Design Symbols used by Rustube's custom player components
+ * Material Design Symbols used by Veytune's custom player components
  *
  * This only has the value of the `d` attribute from the `<path>` element, the rest of the SVG is generated at runtime.
  *

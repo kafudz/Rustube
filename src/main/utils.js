@@ -1,7 +1,7 @@
 /**
  * @param {string | URL} url
  */
-export function isRustubeUrl(url) {
+export function isVeytuneUrl(url) {
   let url_
 
   if (url instanceof URL) {

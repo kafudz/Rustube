@@ -3,7 +3,7 @@
 
 use super::*;
 
-impl RustubeApp {
+impl VeytuneApp {
     pub(super) fn load_comments(&mut self, video: &Video) {
         if self.comments_loading {
             return;

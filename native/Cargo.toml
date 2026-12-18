@@ -1,13 +1,13 @@
 [package]
-name = "rustube"
+name = "veytune"
 version = "0.2.0"
 edition = "2021"
-description = "Rustube: a native Rust YouTube client powered by yt-dlp"
+description = "Veytune: a native Rust YouTube client powered by yt-dlp"
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/kafudz/rustube"
+repository = "https://github.com/kafudz/veytune"
 
 [[bin]]
-name = "rustube"
+name = "veytune"
 path = "src/main.rs"
 
 [dependencies]

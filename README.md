@@ -1,10 +1,10 @@
-# Rustube
+# Veytune
 
 A native Rust YouTube client with privacy in mind — no Electron, no Chromium, no Node.js, no Vue. Watch YouTube without advertisements and reduce Google tracking by avoiding a logged-in browser session.
 
-Rustube is the native rewrite of [FreeTube](https://github.com/FreeTubeApp/FreeTube): an `egui`/`eframe` desktop interface in Rust, YouTube search/metadata/downloads through [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), and playback in a persistent `mpv` process combined into the app over its IPC socket (in-app play/pause/seek/volume, watch-progress recording; video embedded in the app window on X11). The legacy Electron/Vue application remains in `src/` as the reference implementation during the migration; the packages in this repository build the native app.
+Veytune is the native rewrite of [FreeTube](https://github.com/FreeTubeApp/FreeTube): an `egui`/`eframe` desktop interface in Rust, YouTube search/metadata/downloads through [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), and playback in a persistent `mpv` process combined into the app over its IPC socket (in-app play/pause/seek/volume, watch-progress recording; video embedded in the app window on X11). The legacy Electron/Vue application remains in `src/` as the reference implementation during the migration; the packages in this repository build the native app.
 
-> Neither Rustube nor upstream FreeTube makes network requests anonymous: YouTube can still observe requests and the connecting IP address. A VPN or Tor is recommended.
+> Neither Veytune nor upstream FreeTube makes network requests anonymous: YouTube can still observe requests and the connecting IP address. A VPN or Tor is recommended.
 
 ## Interface
 
@@ -30,9 +30,9 @@ Thumbnails are fetched from allowlisted image hosts (i.ytimg.com, *.googleuserco
 
 ## Parity with upstream FreeTube
 
-Rustube is a staged rewrite and is **not yet at feature parity** with upstream FreeTube. Current status against the upstream feature list:
+Veytune is a staged rewrite and is **not yet at feature parity** with upstream FreeTube. Current status against the upstream feature list:
 
-| Upstream FreeTube feature | Rustube |
+| Upstream FreeTube feature | Veytune |
 |---|---|
 | Watch videos without ads | ✅ via mpv |
 | No Google tracking (no cookies/JS session) | ✅ |
@@ -83,9 +83,9 @@ VCS package (tracks `main`):
 makepkg -si
 ```
 
-These install the `rustube` binary, desktop entry, and icon. They do **not** replace upstream FreeTube packages.
+These install the `veytune` binary, desktop entry, and icon. They do **not** replace upstream FreeTube packages.
 
-> **Never run `makepkg` in the repository root.** makepkg uses `$startdir/src` as its build tree, which in this repository is the legacy Electron `src/` directory — building there pollutes/confuses the reference tree (and stale PKGBUILD copies pre-dating the Rustube rename will look for the old `freetube-native` binary and fail in `package()`). Always copy the PKGBUILD to a clean empty directory and build there, as shown above. If you previously built in the repo root, delete the resulting `src/cargo-target` and `src/cargo-home` directories.
+> **Never run `makepkg` in the repository root.** makepkg uses `$startdir/src` as its build tree, which in this repository is the legacy Electron `src/` directory — building there pollutes/confuses the reference tree (and stale PKGBUILD copies pre-dating the Veytune rename will look for the old `freetube-native` binary and fail in `package()`). Always copy the PKGBUILD to a clean empty directory and build there, as shown above. If you previously built in the repo root, delete the resulting `src/cargo-target` and `src/cargo-home` directories.
 
 ### From source
 
@@ -93,16 +93,16 @@ These install the `rustube` binary, desktop entry, and icon. They do **not** rep
 sudo pacman -S --needed rust cargo yt-dlp mpv ffmpeg curl   # Arch example
 cd native
 cargo build --release
-./target/release/rustube
+./target/release/veytune
 ```
 
-`yt-dlp` must be on `PATH`, or set `RUSTUBE_YT_DLP_PATH` (the pre-rename `FREETUBE_YT_DLP_PATH` is still honoured). Playback needs `mpv`.
+`yt-dlp` must be on `PATH`, or set `VEYTUNE_YT_DLP_PATH` (the pre-rename `RUSTUBE_YT_DLP_PATH`/`FREETUBE_YT_DLP_PATH` are still honoured). Playback needs `mpv`.
 
 ## Data and migration
 
-Rustube stores its settings and library at `<config>/rustube/settings.json` and `library.json` (schema v2, written atomically with fsync). For seamless upgrades, if those files don't exist there yet, the pre-rename `<config>/freetube-native/` copies (Rustube ≤ 0.1.0 under its old name) are read as a fallback; writes always go to the new location.
+Veytune stores its settings and library at `<config>/veytune/settings.json` and `library.json` (schema v2, written atomically with fsync). For seamless upgrades, if those files don't exist there yet, the pre-rename `<config>/rustube/` copies (≤0.2.x under its old name) and `<config>/freetube-native/` copies (≤0.1.0) are read as fallbacks; writes always go to the new location.
 
-On first use, go to **Settings → Import legacy subscriptions & history**. The importer reads — and only reads — the six legacy FreeTube NeDB stores (`profiles.db`, `history.db`, `playlists.db`, `search-history.db`, `subscription-cache.db`, `settings.db`) from Electron's user-data directory, e.g. `~/.config/FreeTube/` on Linux. `RUSTUBE_LEGACY_USER_DATA` (or the old `FREETUBE_LEGACY_USER_DATA`) overrides the location for portable builds. The legacy files are never modified, compacted, or deleted, so a legacy install keeps working unchanged. From `settings.db` only the portable subset is imported (`defaultQuality` → maximum height, `defaultProfile` → active profile).
+On first use, go to **Settings → Import legacy subscriptions & history**. The importer reads — and only reads — the six legacy FreeTube NeDB stores (`profiles.db`, `history.db`, `playlists.db`, `search-history.db`, `subscription-cache.db`, `settings.db`) from Electron's user-data directory, e.g. `~/.config/FreeTube/` on Linux. `VEYTUNE_LEGACY_USER_DATA` (or the old `RUSTUBE_LEGACY_USER_DATA`/`FREETUBE_LEGACY_USER_DATA`) overrides the location for portable builds. The legacy files are never modified, compacted, or deleted, so a legacy install keeps working unchanged. From `settings.db` only the portable subset is imported (`defaultQuality` → maximum height, `defaultProfile` → active profile).
 
 ## Development
 
@@ -114,10 +114,10 @@ GitHub is the default remote. The GitLab mirror retains `.gitlab-ci.yml` (fmt/te
 
 ## Relationship to upstream FreeTube
 
-Rustube is developed from the FreeTube codebase and is distributed under the same license. The Electron/Vue application in `src/` is the upstream reference implementation; official FreeTube downloads and documentation remain at [freetubeapp.io](https://freetubeapp.io/) and [github.com/FreeTubeApp/FreeTube](https://github.com/FreeTubeApp/FreeTube). This repository does not replace the upstream packages until feature and data-migration parity is reached.
+Veytune is developed from the FreeTube codebase and is distributed under the same license. The Electron/Vue application in `src/` is the upstream reference implementation; official FreeTube downloads and documentation remain at [freetubeapp.io](https://freetubeapp.io/) and [github.com/FreeTubeApp/FreeTube](https://github.com/FreeTubeApp/FreeTube). This repository does not replace the upstream packages until feature and data-migration parity is reached.
 
 ## License
 
 [![GNU AGPLv3 Image](https://www.gnu.org/graphics/agplv3-155x51.png)](https://www.gnu.org/licenses/agpl-3.0-or-later)
 
-FreeTube and Rustube are Free Software under the GNU Affero General Public License v3 or later (AGPL-3.0-or-later). See [`LICENSE`](LICENSE).
+FreeTube and Veytune are Free Software under the GNU Affero General Public License v3 or later (AGPL-3.0-or-later). See [`LICENSE`](LICENSE).

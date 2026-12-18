@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl RustubeApp {
+impl VeytuneApp {
     pub(super) fn start_download(&mut self, video: Video) {
         // Two yt-dlp processes writing the same output file concurrently
         // (--continue/--no-overwrites only checks existence at startup)

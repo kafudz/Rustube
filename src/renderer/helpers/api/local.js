@@ -98,7 +98,7 @@ async function createSession({ withPlayer = false, location = undefined, safetyM
 
   return await Session.create({
     // This setting is enabled by default and results in YouTube.js reusing the same session across different Session instances.
-    // That behavior is highly undesirable for Rustube, as we want to create a new session every time to limit tracking.
+    // That behavior is highly undesirable for Veytune, as we want to create a new session every time to limit tracking.
     enable_session_cache: false,
     retrieve_innertube_config: !generateSessionLocally,
     user_agent: navigator.userAgent,
@@ -551,7 +551,7 @@ export async function generateFreshContentPoToken(videoId, sessionExtracts) {
   // Mint from the extracts the playback started with instead: the BotGuard run
   // still creates a fresh minter, which is what a rejected session needs.
   if (!sessionExtracts?.context) {
-    console.warn('Rustube: refusing to refresh a PO token without the session extracts')
+    console.warn('Veytune: refusing to refresh a PO token without the session extracts')
     return undefined
   }
 

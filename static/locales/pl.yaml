@@ -247,7 +247,7 @@ Settings:
     Auto Load Next Page:
       Tooltip: Wczytuj kolejne strony oraz komentarze automatycznie.
       Label: Automatycznie wczytaj kolejną stronę
-    Open Deep Links In New Window: Odnośniki URL przekazane do Rustube otwieraj w nowym oknie
+    Open Deep Links In New Window: Odnośniki URL przekazane do Veytune otwieraj w nowym oknie
     Minimize to system tray: Minimalizuj do zasobnika systemowego
   Theme Settings:
     Theme Settings: 'Wygląd'
@@ -368,7 +368,7 @@ Settings:
     Expand Side Bar by Default: Domyślnie rozwiń pasek boczny
     Disable Smooth Scrolling: Wyłącz płynne przewijanie
     Hide Side Bar Labels: Schowaj etykiety paska bocznego
-    Hide Rustube Header Logo: Schowaj logo Rustube z paska górnego
+    Hide Veytune Header Logo: Schowaj logo Veytune z paska górnego
   Player Settings:
     Player Settings: 'Odtwarzacz'
     Play Next Video: 'Automatycznie otwórz polecane wideo'
@@ -481,7 +481,7 @@ Settings:
     Profile object has insufficient data, skipping item: Obiekt profilu ma niewystarczającą ilość danych. Pomijam element
     Export History: Wyeksportuj historię
     Import History: Zaimportuj historię
-    Export Rustube: Eksport do Rustube
+    Export Veytune: Eksport do Veytune
     Export YouTube: Eksport do YouTube
     Export NewPipe: Eksport do NewPipe
     Export Subscriptions: Wyeksportuj subskrypcje
@@ -496,9 +496,9 @@ Settings:
     History File: Plik historii
     Playlist File: Plik playlist
     Subscription File: Plik subskrypcji
-    Export Playlists For Older Rustube Versions:
-      Tooltip: "Opcja ta wyeksportuje filmy ze wszystkich playlist, jako jedną playlistę o nazwie „Ulubione”.\nOto jak wyeksportować i zaimportować filmy z playlist do starszych wersji Rustube:\n1. Wyeksportuj swoje playlisty z tą opcją włączoną.\n 2. Usuń wszystkie swoje istniejące playlisty przy użyciu opcji „Usuń wszystkie playlisty” z ustawień prywatności.\n3. Uruchom starszą wersję Rustube, następnie zaimportuj wyeksportowane playlisty."
-      Label: Wyeksportuj playlisty dla starszych wersji Rustube
+    Export Playlists For Older Veytune Versions:
+      Tooltip: "Opcja ta wyeksportuje filmy ze wszystkich playlist, jako jedną playlistę o nazwie „Ulubione”.\nOto jak wyeksportować i zaimportować filmy z playlist do starszych wersji Veytune:\n1. Wyeksportuj swoje playlisty z tą opcją włączoną.\n 2. Usuń wszystkie swoje istniejące playlisty przy użyciu opcji „Usuń wszystkie playlisty” z ustawień prywatności.\n3. Uruchom starszą wersję Veytune, następnie zaimportuj wyeksportowane playlisty."
+      Label: Wyeksportuj playlisty dla starszych wersji Veytune
     Search history file: Plik historii wyszukiwania
     Search history: Historia wyszukiwania
     Import search history: Zaimportuj historię wyszukiwania
@@ -582,7 +582,7 @@ Settings:
     Proxy Protocol: Protokół proxy
     Enable Tor / Proxy: Włącz Tor / Proxy
     Proxy Settings: Proxy
-    Proxy Warning: Rustube nie ma wbudowanego proxy, ale może połączyć z zewnętrznym proxy. Na przykład z uruchomionym na Twoim komputerze, jak Tor, albo z uruchomionym na zewnętrznym serwerze, takim jak SOCKS5 proxy, oferowanym przez niektórych dostawców VPN. Po włączeniu upewnij się, że Twoje proxy lub Tor są skonfigurowane poprawnie, by Rustube był w stanie wymieniać jakiekolwiek dane.
+    Proxy Warning: Veytune nie ma wbudowanego proxy, ale może połączyć z zewnętrznym proxy. Na przykład z uruchomionym na Twoim komputerze, jak Tor, albo z uruchomionym na zewnętrznym serwerze, takim jak SOCKS5 proxy, oferowanym przez niektórych dostawców VPN. Po włączeniu upewnij się, że Twoje proxy lub Tor są skonfigurowane poprawnie, by Veytune był w stanie wymieniać jakiekolwiek dane.
     Proxy Username: Nazwa użytkownika usługi proxy
     Proxy Password: Hasło do usługi proxy
   SponsorBlock Settings:
@@ -661,7 +661,7 @@ About:
   Please check for duplicates before posting: Proszę poszukać duplikatów przed wysłaniem
   GitHub issues: problemy na GitHub
   Report a problem: Zgłoś problem
-  Rustube Wiki: Wiki Rustube
+  Veytune Wiki: Wiki Veytune
   GitHub releases: Wydania na GitHub
   Downloads / Changelog: Wydania / Lista zmian
   Source code: Kod źródłowy
@@ -669,7 +669,7 @@ About:
   AGPLv3: AGPLv3
   Licensed under the {licenseLink}: Licencjonowany na {licenseLink}
   Please read the {roomRulesLink}: Proszę przeczytać {roomRulesLink}
-  Rustube is made possible by {creditsPageLink}: Rustube powstał dzięki {creditsPageLink}
+  Veytune is made possible by {creditsPageLink}: Veytune powstał dzięki {creditsPageLink}
 Channel:
   Subscribe: 'Zasubskrybuj'
   Unsubscribe: 'Odsubskrybuj'
@@ -703,7 +703,7 @@ Channel:
   Added channel to your subscriptions: Dodano kanał do twoich subskrypcji
   Removed subscription from {count} other channel(s): Usunięto subskrypcje z {count} pozostałych kanałów
   Channel has been removed from your subscriptions: Kanał został usunięty z twoich subskrypcji
-  This channel is age-restricted and currently cannot be viewed in Rustube.: Kanał ten ma ograniczenie wiekowe, dlatego nie zostanie wyświetlony we Rustube.
+  This channel is age-restricted and currently cannot be viewed in Veytune.: Kanał ten ma ograniczenie wiekowe, dlatego nie zostanie wyświetlony we Veytune.
   Channel Tabs: Karty kanału
   This channel does not exist: Nie ma takiego kanału
   This channel does not allow searching: Ten kanał nie zezwala na przeszukiwanie
@@ -712,7 +712,7 @@ Channel:
     votes: '{votes} głosów'
     Reveal Answers: Ujawnij odpowiedzi
     Hide Answers: Schowaj odpowiedzi
-    Video hidden by Rustube: Film schowany przez Rustube
+    Video hidden by Veytune: Film schowany przez Veytune
     View Full Post: Zobacz całe wpisy
     Viewing Posts Only Supported By Invidious: Wyświetlanie postów jest wspierane tylko przez Invidious. Możesz zobaczyć zawartość nie korzystając z Invidious, przechodząc do karty „Społeczność” danego kanału.
   Live:
@@ -838,13 +838,13 @@ Video:
     Autoplay is off: Autoodtwarzanie jest wyłączone
     Autoplay is on: Autoodtwarzanie jest włączone
   IP block: Serwis YouTube zablokował Twój adres IP, uniemożliwiając oglądanie filmów, lub ten film może zawierać treści przedstawiające osoby niepełnoletnie, do których serwis YouTube ogranicza dostęp użytkownikom niezalogowanym. Jeśli jest to blokada adresu IP, spróbuj przełączyć się na inną sieć VPN lub serwer proxy.
-  AgeRestricted: Filmy z ograniczeniem wiekowym nie mogą być odtwarzane przez Rustube, ponieważ wymagają danych logowania do konta Google z potwierdzonym wiekiem użytkownika.
-  MembersOnly: Filmy tylko dla wspierających nie mogą być odtwarzane przez Rustube, ponieważ wymagają danych logowania do konta Googla oraz płatną subskrypcje kanału.
+  AgeRestricted: Filmy z ograniczeniem wiekowym nie mogą być odtwarzane przez Veytune, ponieważ wymagają danych logowania do konta Google z potwierdzonym wiekiem użytkownika.
+  MembersOnly: Filmy tylko dla wspierających nie mogą być odtwarzane przez Veytune, ponieważ wymagają danych logowania do konta Googla oraz płatną subskrypcje kanału.
   Unlisted: Niepubliczny
   DeArrow:
     Show Original Details: Pokaż szczegóły oryginału
     Show Modified Details: Pokaż zmodyfikowane szczegóły
-  DRMProtected: Rustube nie może odtwarzać filmów chronionych przez DRM, ponieważ wymagają one obsługi zastrzeżonych prawnie komponentów o zamkniętym kodzie. By obejrzeć ten film, możesz odwiedzić oficjalną stronę YouTube, korzystając z przeglądarki z włączoną obsługą DRM.
+  DRMProtected: Veytune nie może odtwarzać filmów chronionych przez DRM, ponieważ wymagają one obsługi zastrzeżonych prawnie komponentów o zamkniętym kodzie. By obejrzeć ten film, możesz odwiedzić oficjalną stronę YouTube, korzystając z przeglądarki z włączoną obsługą DRM.
 #& Playlists
   Watched Progress Saved: Postęp odtwarzania zapisany
   Save Watched Progress: Zapisz postęp odtwarzania
@@ -852,7 +852,7 @@ Video:
   Watch:
     'Remaining preroll-ad time: {remindingTimeSeconds}s': 'Do końca reklamy z początku pozostało: {remindingTimeSeconds}s'
     'Remaining SABR backoff time: {remindingTimeSeconds}s': 'SABR – do przeczekania pozostało: {remindingTimeSeconds}s'
-  Private: Prywatnych filmów nie można oglądać w serwisie Rustube, ponieważ do oglądania filmu wymagane jest zalogowanie się przez Google i potwierdzenie, że jest się właścicielem filmu.
+  Private: Prywatnych filmów nie można oglądać w serwisie Veytune, ponieważ do oglądania filmu wymagane jest zalogowanie się przez Google i potwierdzenie, że jest się właścicielem filmu.
   Collapse Playlist: Zwiń listę odtwarzania
   Expand Playlist: Rozwiń listę odtwarzania
   Station: Stacja
@@ -1003,16 +1003,16 @@ Version {versionNumber} is now available!  Click for more details: Wersja {versi
 This video is unavailable because of missing formats. This can happen due to country unavailability.: Ten film jest niedostępny z powodu brakujących formatów. Przyczyną może być blokada regionalna.
 Tooltips:
   Subscription Settings:
-    Fetch Feeds from RSS: Po włączeniu Rustube będzie używać RSS zamiast domyślnej metody pobierania subskrypcji. RSS jest szybszy i zapobiega blokadzie IP, ale nie dostarcza informacji, takich jak czas trwania filmu, status transmisji na żywo, czy wpisy
-    Fetch Automatically: Po włączeniu lub przy otwarciu nowego okna Rustube będzie automatycznie odświeżał Twoje subskrypcje.
+    Fetch Feeds from RSS: Po włączeniu Veytune będzie używać RSS zamiast domyślnej metody pobierania subskrypcji. RSS jest szybszy i zapobiega blokadzie IP, ale nie dostarcza informacji, takich jak czas trwania filmu, status transmisji na żywo, czy wpisy
+    Fetch Automatically: Po włączeniu lub przy otwarciu nowego okna Veytune będzie automatycznie odświeżał Twoje subskrypcje.
   General Settings:
-    Fallback to Non-Preferred Backend on Failure: Po włączeniu, kiedy Twój preferowany API napotka problem, Rustube automatycznie spróbuje użyć niepreferowanego API jako metody zapasowej.
-    Preferred API Backend: Wybierz back-end , który Rustube użyje do uzyskiwania danych. Lokalne API jest wbudowanym ekstraktorem. API Invidious wymaga połączenia z serwerem Invidious.
+    Fallback to Non-Preferred Backend on Failure: Po włączeniu, kiedy Twój preferowany API napotka problem, Veytune automatycznie spróbuje użyć niepreferowanego API jako metody zapasowej.
+    Preferred API Backend: Wybierz back-end , który Veytune użyje do uzyskiwania danych. Lokalne API jest wbudowanym ekstraktorem. API Invidious wymaga połączenia z serwerem Invidious.
     Region for Trending: Obszar filmów „Na czasie” pozwala wybrać kraj, z którego chciałbyś zobaczyć filmy zdobywające popularność.
-    Invidious Instance: Serwer Invidious, którym Rustube będzie się łączył do wywołań API. Zmiana tego ustawienia wpływa tylko na aktywne okno, chyba że instancja zostanie ustawiona jako domyślna.
-    Thumbnail Preference: Wszystkie miniaturki na Rustube zostaną ukryte, rozmazane albo zastąpione klatką z filmu zamiast miniaturki domyślnej.
-    External Link Handling: "Wybierz domyślne zachowanie kiedy odnośnik, który nie może zostać otworzony w Rustube, został kliknięty.\nDomyślnie Rustube otworzy kliknięty odnośnik w domyślnej przeglądarce.\n"
-    Open Deep Links In New Window: Odnośniki URL przekazane do Rustube (np. przez rozszerzenie przeglądarki, albo argumenty linii komend) są otwierane w nowym oknie.
+    Invidious Instance: Serwer Invidious, którym Veytune będzie się łączył do wywołań API. Zmiana tego ustawienia wpływa tylko na aktywne okno, chyba że instancja zostanie ustawiona jako domyślna.
+    Thumbnail Preference: Wszystkie miniaturki na Veytune zostaną ukryte, rozmazane albo zastąpione klatką z filmu zamiast miniaturki domyślnej.
+    External Link Handling: "Wybierz domyślne zachowanie kiedy odnośnik, który nie może zostać otworzony w Veytune, został kliknięty.\nDomyślnie Veytune otworzy kliknięty odnośnik w domyślnej przeglądarce.\n"
+    Open Deep Links In New Window: Odnośniki URL przekazane do Veytune (np. przez rozszerzenie przeglądarki, albo argumenty linii komend) są otwierane w nowym oknie.
   Player Settings:
     Default Media Format: Ustaw formaty, które zostaną użyte do odtwarzania filmów. Formaty DASH obsługują wyższe rozdzielczości. Stare formaty są ograniczone do 360p, ale zużywają mniej przepustowości. Formaty audio odtwarzają tylko dźwięk.
     Proxy Videos Through Invidious: Filmy dostarczane będą poprzez Invidious, a nie przez bezpośrednie połączenie z YouTube.
@@ -1022,7 +1022,7 @@ Tooltips:
     Ignore Warnings: Nie pokazuj ostrzeżeń o nieobsługiwanych akcjach przez zewnętrzny odtwarzacz (n.p. odwracanie playlist, itp.).
     External Player: Wybranie zewnętrznego odtwarzacza spowoduje wyświetlenie na miniaturkach ikony, która otworzy film (playlistę, jeśli są obsługiwane) w zewnętrznym odtwarzaczu. Uwaga! Ustawienia Invidious nie mają wpływu na zewnętrzny odtwarzacz.
     Custom External Player Arguments: Wszelkie niestandardowe argumenty wiersza poleceń, które chcesz przekazać do zewnętrznego odtwarzacza.
-    Custom External Player Executable: Rustube domyślnie przyjmie, że wybrany odtwarzacz jest do znalezienia za pomocą zmiennej środowiskowej PATH. Jeśli trzeba, można tutaj ustawić niestandardową ścieżkę.
+    Custom External Player Executable: Veytune domyślnie przyjmie, że wybrany odtwarzacz jest do znalezienia za pomocą zmiennej środowiskowej PATH. Jeśli trzeba, można tutaj ustawić niestandardową ścieżkę.
     DefaultCustomArgumentsTemplate: "(Domyślnie: '{defaultCustomArguments}')"
     Ignore Default Arguments: Nie wysyłaj do zewnętrznego odtwarzacza żadnych domyślnych argumentów (takich jak prędkość odtwarzania, URL playlisty itp.), oprócz URL-u filmu. Niestandardowe argumenty zostaną wysłane.
   Experimental Settings:
@@ -1031,7 +1031,7 @@ Tooltips:
   Distraction Free Settings:
     Hide Channels: Wprowadź ID kanału, aby schować wszystkie filmy i playlisty tego kanału, oraz sam kanał z wyszukiwań, z zakładek „Na czasie” i „Popularne” oraz z polecanych. ID kanału musi być dokładnym dopasowaniem, z uwzględnieniem wielkości liter.
     Hide Subscriptions Live: Ta opcja została nadpisana opcją ogólną „{appWideSetting}” z podgrupy „{subsection}” grupy „{settingsSection}”
-    Hide Videos, Playlists and Channels Containing Text: Wprowadź słowo, fragment słowa, lub wyrażenie (bez znaczenia jest wielkość liter), by schować wszystkie filmy i playlisty zawierające w tytule podane sformułowanie w całym programie Rustube, poza Historią, Twoimi playlistami i filmami w tych playlistach.
+    Hide Videos, Playlists and Channels Containing Text: Wprowadź słowo, fragment słowa, lub wyrażenie (bez znaczenia jest wielkość liter), by schować wszystkie filmy i playlisty zawierające w tytule podane sformułowanie w całym programie Veytune, poza Historią, Twoimi playlistami i filmami w tych playlistach.
     Hide Videos on Watch: Ukryj obejrzane filmy z kart „Filmy”, „Filmy Short” oraz z „Na żywo” na stronie subskrypcji oraz na stronie kanału. Opcja ta nie wpływa na kartę „Główna” ze strony kanału
   SponsorBlock Settings:
     UseDeArrowTitles: Zastąp tytuły filmów tytułami zasugerowanymi przez użytkowników DeArrow.

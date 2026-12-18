@@ -1,22 +1,22 @@
 {
-  "name": "rustube",
-  "productName": "Rustube",
+  "name": "veytune",
+  "productName": "Veytune",
   "description": "A private YouTube client",
   "version": "0.26.1",
   "license": "AGPL-3.0-or-later",
   "main": "./dist/main.js",
   "private": true,
   "author": {
-    "name": "Rustube Team",
+    "name": "Veytune Team",
     "email": "noreply@example.com",
-    "url": "https://github.com/kafudz/rustube"
+    "url": "https://github.com/kafudz/veytune"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kafudz/rustube.git"
+    "url": "git+https://github.com/kafudz/veytune.git"
   },
   "bugs": {
-    "url": "https://github.com/kafudz/rustube/issues"
+    "url": "https://github.com/kafudz/veytune/issues"
   },
   "scripts": {
     "build": "pnpm run pack && pnpm run build-release",

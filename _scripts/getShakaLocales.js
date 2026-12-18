@@ -22,9 +22,9 @@ function getAllLocales() {
 }
 
 /**
- * Maps the shaka locales to Rustube's active ones
+ * Maps the shaka locales to Veytune's active ones
  * This allows us to know which locale files are actually needed
- * and which shaka locale needs to be activated for a given Rustube one.
+ * and which shaka locale needs to be activated for a given Veytune one.
  * @param {Set<string>} shakaLocales
  * @param {string[]} rustTubeLocales
  */
@@ -32,7 +32,7 @@ function getMappings(shakaLocales, rustTubeLocales) {
   /**
    * @type {[string, string][]}
    * Using this structure as it gets passed to `new Map()` in the player component
-   * The first element is the Rustube locale, the second one is the shaka-player one
+   * The first element is the Veytune locale, the second one is the shaka-player one
    */
   const mappings = []
 
@@ -71,7 +71,7 @@ function getMappings(shakaLocales, rustTubeLocales) {
       'iw'
     ],
 
-    // not sure why we have pt, pt-PT and pt-BR in the Rustube locales
+    // not sure why we have pt, pt-PT and pt-BR in the Veytune locales
     // as pt and pt-PT are the same thing, but we should handle it here anyway
     [
       'pt',

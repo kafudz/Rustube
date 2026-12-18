@@ -1,6 +1,6 @@
 #!/bin/sh
 # Non-interactive checks for the native Rust implementation.
-# (The previous version cd'ed into a hardcoded Rustube-main/ path and
+# (The previous version cd'ed into a hardcoded Veytune-main/ path and
 # launched the GUI binary, which hangs forever on a headless host.)
 set -eu
 

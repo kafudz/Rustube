@@ -73,7 +73,7 @@ const chunks = computed(() => [
     icon: ['fas', 'question-circle'],
     title: t('About.Help'),
     content: [
-      `<a href="https://docs.freetubeapp.io/">${t('About.Rustube Wiki')}</a>`,
+      `<a href="https://docs.freetubeapp.io/">${t('About.Veytune Wiki')}</a>`,
       `<a href="https://docs.freetubeapp.io/faq/">${t('About.FAQ')}</a>`,
       `<a href="https://github.com/FreeTubeApp/FreeTube/discussions/">${t('About.Discussions')}</a>`
     ].join(' / '),
@@ -94,7 +94,7 @@ const chunks = computed(() => [
   {
     icon: ['fab', 'mastodon'],
     title: t('About.Mastodon'),
-    content: '<a href="https://fosstodon.org/@Rustube">@Rustube@fosstodon.org</a>',
+    content: '<a href="https://fosstodon.org/@Veytune">@Veytune@fosstodon.org</a>',
   },
   {
     icon: ['fab', 'matrix'],
@@ -114,7 +114,7 @@ const chunks = computed(() => [
   {
     icon: ['fas', 'users'],
     title: t('About.Credits'),
-    content: t('About.Rustube is made possible by {creditsPageLink}', {
+    content: t('About.Veytune is made possible by {creditsPageLink}', {
       creditsPageLink: `<a href="https://docs.freetubeapp.io/credits/">${t('About.these people and projects')}</a>`,
     }),
   },

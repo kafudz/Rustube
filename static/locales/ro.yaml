@@ -252,7 +252,7 @@ Settings:
     Auto Load Next Page:
       Label: Încarcă automat pagina următoare
       Tooltip: Încarcă automat paginile și comentariile suplimentare.
-    Open Deep Links In New Window: Deschide URL-urile transmise către Rustube într-o fereastră nouă
+    Open Deep Links In New Window: Deschide URL-urile transmise către Veytune într-o fereastră nouă
     Minimize to system tray: Minimizează în bara de sistem
   Theme Settings:
     Theme Settings: 'Temă'
@@ -373,7 +373,7 @@ Settings:
     Disable Smooth Scrolling: Dezactivează derularea lină
     Expand Side Bar by Default: Extinde implicit bara laterală
     Hide Side Bar Labels: Ascunde etichetele din bara laterală
-    Hide Rustube Header Logo: Ascunde sigla Rustube din antet
+    Hide Veytune Header Logo: Ascunde sigla Veytune din antet
   Player Settings:
     Player Settings: 'jucător'
     Play Next Video: 'Redare automată videoclipuri recomandate'
@@ -474,7 +474,7 @@ Settings:
     Select Export Type: 'Selectează tipul de export'
     Import Subscriptions: 'Importă abonamentele'
     Export Subscriptions: 'Exportați abonamentele'
-    Export Rustube: 'Exportați Rustube'
+    Export Veytune: 'Exportați Veytune'
     Export YouTube: 'Exportați YouTube'
     Export NewPipe: 'Exportați NewPipe'
     Import History: 'Importați istoricul'
@@ -500,9 +500,9 @@ Settings:
     Playlist File: Fișier listă de redare
     History File: Fișier istoric
     Subscription File: Fișier abonament
-    Export Playlists For Older Rustube Versions:
-      Label: Exportați liste de redare pentru versiunile Rustube mai vechi
-      Tooltip: "Această opțiune exportă videoclipurile din toate listele de redare într-o singură listă de redare numită 'Favorite'.\nCum să exportați și să importați videoclipurile în listele de redare pentru o versiune mai veche a Rustube:\n1. Exportați-vă listele de redare cu această opțiune activată.\n 2. Ștergeți toate listele de redare existente utilizând opțiunea Eliminați toate listele de redare din Setări de confidențialitate.\n3. Lansați versiunea mai veche a Rustube și importați listele de redare exportate.”"
+    Export Playlists For Older Veytune Versions:
+      Label: Exportați liste de redare pentru versiunile Veytune mai vechi
+      Tooltip: "Această opțiune exportă videoclipurile din toate listele de redare într-o singură listă de redare numită 'Favorite'.\nCum să exportați și să importați videoclipurile în listele de redare pentru o versiune mai veche a Veytune:\n1. Exportați-vă listele de redare cu această opțiune activată.\n 2. Ștergeți toate listele de redare existente utilizând opțiunea Eliminați toate listele de redare din Setări de confidențialitate.\n3. Lansați versiunea mai veche a Veytune și importați listele de redare exportate.”"
     Search history file: Fișierul cu istoria de căutare
     Settings File: Fișierul cu setările
     Search history: Istoria de căutare
@@ -615,7 +615,7 @@ Settings:
     Proxy Protocol: Protocol Proxy
     Enable Tor / Proxy: Activați Tor / Proxy
     Proxy Settings: Proxy
-    Proxy Warning: Rustube nu are un proxy încorporat, dar se poate conecta la un proxy extern, cum ar fi unul care rulează pe computer, cum ar fi Tor, sau un proxy extern, cum ar fi un proxy SOCKS5 furnizat de unele VPN-uri. Dacă este activat, asigurați-vă că proxy/Tor este configurat corect, altfel Rustube nu va putea prelua date.
+    Proxy Warning: Veytune nu are un proxy încorporat, dar se poate conecta la un proxy extern, cum ar fi unul care rulează pe computer, cum ar fi Tor, sau un proxy extern, cum ar fi un proxy SOCKS5 furnizat de unele VPN-uri. Dacă este activat, asigurați-vă că proxy/Tor este configurat corect, altfel Veytune nu va putea prelua date.
     Proxy Password: Parola serverului proxy
     Proxy Username: Nume de utilizator pentru serverul proxy
   Parental Control Settings:
@@ -659,7 +659,7 @@ About:
   GitHub issues: Issues pe GitHub
   Report a problem: Raportați o problemă
   FAQ: Întrebări frecvente
-  Rustube Wiki: Rustube Wiki
+  Veytune Wiki: Veytune Wiki
   Help: Ajutor
   GitHub releases: Versiuni de pe GitHub
   Downloads / Changelog: Descărcări / Jurnal de modificări
@@ -669,7 +669,7 @@ About:
   AGPLv3: AGPLv3
   Please read the {roomRulesLink}: Te rog să citești {roomRulesLink}
   Licensed under the {licenseLink}: Licențiere sub {licenseLink}
-  Rustube is made possible by {creditsPageLink}: Rustube este posibil datorită {creditsPageLink}
+  Veytune is made possible by {creditsPageLink}: Veytune este posibil datorită {creditsPageLink}
 Profile:
   Profile Select: 'Selectare profil'
   All Channels: 'Toate canalele'
@@ -753,9 +753,9 @@ Channel:
     Hide Answers: Ascunde Răspunsurile
     votes: '{votes} voturi'
     View Full Post: Vezi postarea integrală
-    Video hidden by Rustube: Videoclip ascuns de Rustube
+    Video hidden by Veytune: Videoclip ascuns de Veytune
     Viewing Posts Only Supported By Invidious: Vizualizarea postărilor este acceptată numai de Invidious. Mergeți la fila comunității unui canal pentru a vedea conținutul acolo fără Invidious.
-  This channel is age-restricted and currently cannot be viewed in Rustube.: Acest canal are restricții de vârstă și momentan nu poate fi vizionat în Rustube.
+  This channel is age-restricted and currently cannot be viewed in Veytune.: Acest canal are restricții de vârstă și momentan nu poate fi vizionat în Veytune.
   This channel does not exist: Acest canal nu există
   This channel does not allow searching: Acest canal nu permite căutarea
   Live:
@@ -882,10 +882,10 @@ Video:
     Full Window: Fereastra plină
     Exit Full Window: Ieși din fereastra completă
   More Options: Mai multe opțiuni
-  AgeRestricted: Videoclipurile cu restricții de vârstă nu pot fi vizionate cu Rustube, deoarece necesită autentificare la Google și utilizarea unui cont YouTube verificat în funcție de vârstă.
+  AgeRestricted: Videoclipurile cu restricții de vârstă nu pot fi vizionate cu Veytune, deoarece necesită autentificare la Google și utilizarea unui cont YouTube verificat în funcție de vârstă.
   Unlisted: nelistate
-  MembersOnly: Videoclipurile destinate exclusiv membrilor nu pot fi vizionate cu Rustube, deoarece necesită autentificare Google și abonament plătit la canalul persoanei care a încărcat.
-  DRMProtected: Videoclipurile protejate DRM nu pot fi redate în Rustube, deoarece necesită componente proprietare, cu sursă închisă. Dacă doriți să vizionați acest videoclip, vizionați-l pe site-ul oficial YouTube într-un browser web compatibil DRM.
+  MembersOnly: Videoclipurile destinate exclusiv membrilor nu pot fi vizionate cu Veytune, deoarece necesită autentificare Google și abonament plătit la canalul persoanei care a încărcat.
+  DRMProtected: Videoclipurile protejate DRM nu pot fi redate în Veytune, deoarece necesită componente proprietare, cu sursă închisă. Dacă doriți să vizionați acest videoclip, vizionați-l pe site-ul oficial YouTube într-un browser web compatibil DRM.
   DeArrow:
     Show Original Details: Afișați detaliile originale
     Show Modified Details: Afișați detaliile modificate
@@ -899,7 +899,7 @@ Video:
   Expand Playlist: Extinde lista de redare
   Collapse Playlist: Restrânge lista de redare
   'AI: Content was made with AI': 'AI: Conținutul a fost creat cu ajutorul AI'
-  Private: Videoclipurile private nu pot fi vizionate în Rustube, deoarece trebuie să te autentifici în contul Google și să deții videoclipul.
+  Private: Videoclipurile private nu pot fi vizionate în Veytune, deoarece trebuie să te autentifici în contul Google și să deții videoclipul.
   Playlist:
     Unavailable videos are hidden: Este ascuns 1 videoclip indisponibil | Sunt ascunse {count} videoclipuri indisponibile
   Watch:
@@ -1014,12 +1014,12 @@ Playing Next Video Interval: Se redară următorul videoclip în cel mai scurt t
 Unknown YouTube url type, cannot be opened in app: Tip url YouTube necunoscut, nu poate fi deschis în aplicație
 Tooltips:
   Subscription Settings:
-    Fetch Feeds from RSS: Atunci când este activat, Rustube va utiliza RSS în locul metodei implicite de preluare a fluxului dvs. de abonament. RSS este mai rapid și previne blocarea IP, dar nu oferă anumite informații, cum ar fi durata videoclipului, starea live sau postările
-    Fetch Automatically: Când activat, Rustube va prelua automat feed-ul de abonament la pornire și când se deschide o fereastră nouă.
+    Fetch Feeds from RSS: Atunci când este activat, Veytune va utiliza RSS în locul metodei implicite de preluare a fluxului dvs. de abonament. RSS este mai rapid și previne blocarea IP, dar nu oferă anumite informații, cum ar fi durata videoclipului, starea live sau postările
+    Fetch Automatically: Când activat, Veytune va prelua automat feed-ul de abonament la pornire și când se deschide o fereastră nouă.
   External Player Settings:
     Custom External Player Arguments: Orice argumente personalizate din linia de comandă, pe care doriți să le transmiteți playerului extern.
     Ignore Warnings: Suprimarea avertismentelor în cazul în care playerul extern curent nu acceptă acțiunea curentă (de exemplu, inversarea listelor de redare etc.).
-    Custom External Player Executable: În mod implicit, Rustube va presupune că playerul extern ales poate fi găsit prin intermediul variabilei de mediu PATH. Dacă este necesar, aici poate fi setată o cale personalizată.
+    Custom External Player Executable: În mod implicit, Veytune va presupune că playerul extern ales poate fi găsit prin intermediul variabilei de mediu PATH. Dacă este necesar, aici poate fi setată o cale personalizată.
     External Player: Alegerea unui player extern va afișa o pictogramă, pentru a deschide videoclipul (playlist, dacă este acceptat) în playerul extern, pe thumbnail. Atenție, setările Invidious nu afectează playerele externe.
     DefaultCustomArgumentsTemplate: "(Implicit: '{defaultCustomArguments}')"
     Ignore Default Arguments: Nu trimiteți niciun argument implicit către playerul extern în afară de URL-ul video (de exemplu, rata de redare, URL-ul listei de redare etc.). Argumentele personalizate vor fi transmise în continuare.
@@ -1029,17 +1029,17 @@ Tooltips:
     Scroll Playback Rate Over Video Player: În timp ce cursorul se află deasupra videoclipului, țineți apăsată tasta Control (tasta Command pe Mac) și derulați rotița mouse-ului înainte sau înapoi pentru a controla rata de redare. Țineți apăsată tasta Control (tasta Command pe Mac) și faceți clic cu butonul stâng al mouse-ului pentru a reveni rapid la rata de redare implicită (1x, cu excepția cazului în care aceasta a fost modificată în setări).
     Skip by Scrolling Over Video Player: Utilizați rotița de derulare pentru a trece prin videoclip, stil MPV.
   General Settings:
-    External Link Handling: "Alegeți comportamentul implicit atunci când faceți clic pe un link care nu poate fi deschis în Rustube.\nÎn mod implicit, Rustube va deschide linkul accesat în browserul dvs. implicit.\n"
+    External Link Handling: "Alegeți comportamentul implicit atunci când faceți clic pe un link care nu poate fi deschis în Veytune.\nÎn mod implicit, Veytune va deschide linkul accesat în browserul dvs. implicit.\n"
     Region for Trending: Regiunea pentru tendințe îți permite să alegi țara a cărei videoclipuri în tendințe vrei să fie afișate.
-    Invidious Instance: Instanța Invidious la care Rustube se va conecta pentru apelurile API. Modificările acestei setări se aplică doar ferestrei curente, cu excepția cazului în care setezi această instanță ca implicită.
-    Thumbnail Preference: Toate miniaturile din Rustube vor fi înlocuite cu un cadru al videoclipului, încețoșat sau ascuns în loc de miniatura implicită.
-    Fallback to Non-Preferred Backend on Failure: Atunci când API-ul preferat are o problemă, Rustube va încerca automat să utilizeze API-ul nepreferat ca metodă de rezervă, atunci când este activat.
-    Preferred API Backend: Alegeți backend-ul pe care Rustube îl folosește pentru a obține date. API-ul local este un extractor incorporat. API-ul Invidious necesită un server Invidious la care să vă conectați.
-    Open Deep Links In New Window: URL-urile transmise către Rustube, cum ar fi prin redirecționarea extensiilor de browser sau a argumentelor din linia de comandă, sunt deschise într-o fereastră nouă.
+    Invidious Instance: Instanța Invidious la care Veytune se va conecta pentru apelurile API. Modificările acestei setări se aplică doar ferestrei curente, cu excepția cazului în care setezi această instanță ca implicită.
+    Thumbnail Preference: Toate miniaturile din Veytune vor fi înlocuite cu un cadru al videoclipului, încețoșat sau ascuns în loc de miniatura implicită.
+    Fallback to Non-Preferred Backend on Failure: Atunci când API-ul preferat are o problemă, Veytune va încerca automat să utilizeze API-ul nepreferat ca metodă de rezervă, atunci când este activat.
+    Preferred API Backend: Alegeți backend-ul pe care Veytune îl folosește pentru a obține date. API-ul local este un extractor incorporat. API-ul Invidious necesită un server Invidious la care să vă conectați.
+    Open Deep Links In New Window: URL-urile transmise către Veytune, cum ar fi prin redirecționarea extensiilor de browser sau a argumentelor din linia de comandă, sunt deschise într-o fereastră nouă.
   Distraction Free Settings:
     Hide Channels: Introduceți un ID de canal pentru a ascunde toate videoclipurile, listele de redare și canalul însuși de la apariția în căutare, tendințe, cele mai populare și recomandate. ID-ul canalului introdus trebuie să fie o potrivire completă și este sensibil la majuscule și minuscule.
     Hide Subscriptions Live: Această setare este înlocuită de setarea "{appWideSetting}” la nivel de aplicație, în secțiunea „{subsection}” din „{settingsSection}”
-    Hide Videos, Playlists and Channels Containing Text: Introduceți un cuvânt, un fragment de cuvânt sau o frază (fără a ține cont de majuscule) pentru a ascunde toate videoclipurile și listele de redare ale căror titluri originale conțin acest cuvânt în întregul Rustube, excluzând doar Istoric, Listele dvs. de redare și videoclipurile din listele de redare.
+    Hide Videos, Playlists and Channels Containing Text: Introduceți un cuvânt, un fragment de cuvânt sau o frază (fără a ține cont de majuscule) pentru a ascunde toate videoclipurile și listele de redare ale căror titluri originale conțin acest cuvânt în întregul Veytune, excluzând doar Istoric, Listele dvs. de redare și videoclipurile din listele de redare.
     Hide Videos on Watch: Ascunde videoclipurile vizionate din secțiunile Shorts, Live și Videoclipuri de pe paginile Abonamente și Canal. Aceasta nu afectează fila Acasă de pe paginile de canal
   Experimental Settings:
     Replace HTTP Cache: Dezactivează memoria cache HTTP bazată pe disc Electron și activează un cache de imagini personalizat în memorie. Va duce la o utilizare crescută a memoriei RAM.

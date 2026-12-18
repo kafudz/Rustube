@@ -231,7 +231,7 @@ Settings:
       Blur: Zamućenje
     Region for Trending: 'Regija za trendove'
         #! List countries
-    Open Deep Links In New Window: Otvori URL-ove proslijeđene Rustube-u u novom prozoru
+    Open Deep Links In New Window: Otvori URL-ove proslijeđene Veytune-u u novom prozoru
     Minimize to system tray: Minimiziraj u sistemsku traku
     Auto Load Next Page:
       Label: Automatsko učitavanje sljedeće stranice
@@ -256,7 +256,7 @@ Settings:
     Disable Smooth Scrolling: Onemogući glatko skrolovanje
     UI Scale: UI Skala
     Hide Side Bar Labels: Sakrij oznake bočne trake
-    Hide Rustube Header Logo: Sakrij logotip zaglavlja Rustube-a
+    Hide Veytune Header Logo: Sakrij logotip zaglavlja Veytune-a
     Base Theme:
       Base Theme: Osnovna tema
       Black: Crno
@@ -520,7 +520,7 @@ Settings:
     Playlist File: Datoteka popisa za reprodukciju
     Search history file: Datoteka historije pretraživanja
     Export Subscriptions: Izvoz pretplata
-    Export Rustube: Izvoz Rustube-a
+    Export Veytune: Izvoz Veytune-a
     Export YouTube: Izvoz s YouTubea
     Export NewPipe: Izvoz NewPipe
     Import History: Historija uvoza

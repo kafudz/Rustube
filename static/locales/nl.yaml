@@ -365,7 +365,7 @@ Settings:
     Expand Side Bar by Default: Zijbalk standaard uitklappen
     Disable Smooth Scrolling: Vloeiend scrollen uitschakelen
     Hide Side Bar Labels: Labels in zĳbalk verbergen
-    Hide Rustube Header Logo: Rustube headerlogo verbergen
+    Hide Veytune Header Logo: Veytune headerlogo verbergen
   Player Settings:
     Player Settings: 'Speler'
     Play Next Video: 'Aanbevolen video''s automatisch afspelen'
@@ -467,7 +467,7 @@ Settings:
     Import History: Geschiedenis importeren
     Export NewPipe: NewPipe exporteren
     Export YouTube: YouTube exporteren
-    Export Rustube: Rustube exporteren
+    Export Veytune: Veytune exporteren
     Export Subscriptions: Abonnementen exporteren
     Import Subscriptions: Abonnementen importeren
     Select Export Type: Exporteertype selecteren
@@ -486,9 +486,9 @@ Settings:
     Subscription File: Abonnementen­bestand
     History File: Geschiedenis­bestand
     Playlist File: Afspeellĳst­bestand
-    Export Playlists For Older Rustube Versions:
-      Label: Afspeel­lijsten exporteren voor oudere Rustube-versies
-      Tooltip: "Deze optie exporteert video's van alle afspeel­lijsten naar één afspeel­lijst met de naam ‘Favorieten’.\nVideo's exporteren en importeren in afspeel­lijsten voor een oudere versie van Rustube:\n1. Exporteer uw afspeel­lijsten met deze optie ingeschakeld.\n2. Verwijder al uw bestaande afspeel­lijsten met de optie ‘Alle afspeel­lijsten verwijderen’ onder ‘Privacy­instellingen’.\n 3. Start de oudere versie van Rustube en importeer de geëxporteerde afspeel­lijsten."
+    Export Playlists For Older Veytune Versions:
+      Label: Afspeel­lijsten exporteren voor oudere Veytune-versies
+      Tooltip: "Deze optie exporteert video's van alle afspeel­lijsten naar één afspeel­lijst met de naam ‘Favorieten’.\nVideo's exporteren en importeren in afspeel­lijsten voor een oudere versie van Veytune:\n1. Exporteer uw afspeel­lijsten met deze optie ingeschakeld.\n2. Verwijder al uw bestaande afspeel­lijsten met de optie ‘Alle afspeel­lijsten verwijderen’ onder ‘Privacy­instellingen’.\n 3. Start de oudere versie van Veytune en importeer de geëxporteerde afspeel­lijsten."
     Search history file: Zoekgeschiedenisbestand
     Search history: Zoekgeschiedenis
     Import search history: Zoekgeschiedenis importeren
@@ -558,7 +558,7 @@ Settings:
     Proxy Protocol: Proxyprotocol
     Enable Tor / Proxy: Tor / proxy inschakelen
     Proxy Settings: Proxy
-    Proxy Warning: Rustube heeft geen ingeboude proxy maar kan verbinden via een externe proxy zoals een proxy op dit apparaat (Bijvoorbeeld Tor) of een externe proxy zoals een SOCKS5 proxy verstrekt door sommige VPNs. Wanneer ingeschakeld, zorg ervoor dat de proxy of Tor correct ingesteld is anders lan Rustube geen data verkrijgen.
+    Proxy Warning: Veytune heeft geen ingeboude proxy maar kan verbinden via een externe proxy zoals een proxy op dit apparaat (Bijvoorbeeld Tor) of een externe proxy zoals een SOCKS5 proxy verstrekt door sommige VPNs. Wanneer ingeschakeld, zorg ervoor dat de proxy of Tor correct ingesteld is anders lan Veytune geen data verkrijgen.
     Proxy Username: Proxy-gebruikers­naam
     Proxy Password: Proxy-wacht­woord
   SponsorBlock Settings:
@@ -623,7 +623,7 @@ About:
   GitHub issues: GitHub-issues
   Report a problem: Probleem melden
   FAQ: Veelgestelde vragen
-  Rustube Wiki: Rustube-wiki
+  Veytune Wiki: Veytune-wiki
   Help: Hulp
   GitHub releases: GitHub-uitgaven
   Downloads / Changelog: Downloads en wijzigings­logboek
@@ -675,7 +675,7 @@ Channel:
     Hide Answers: Antwoorden verbergen
     votes: '{votes} stemmen'
     This channel currently does not have any posts: Dit kanaal heeft momenteel geen posts
-    Video hidden by Rustube: Video verborgen door Rustube
+    Video hidden by Veytune: Video verborgen door Veytune
     Viewing Posts Only Supported By Invidious: Posts bekijken wordt alleen ondersteund door Invidious. Ga naar het community-tabblad van een kanaal om content te bekijken zonder Invidious.
     View Full Post: Volledige Post Weergeven
   Releases:
@@ -685,7 +685,7 @@ Channel:
   This channel does not allow searching: Dit kanaal staat zoeken niet toe
   Shorts:
     This channel does not currently have any shorts: Dit kanaal heeft momenteel geen Shorts
-  This channel is age-restricted and currently cannot be viewed in Rustube.: Dit kanaal heeft een leeftijdsbeperking en kan momenteel niet worden bekeken in Rustube.
+  This channel is age-restricted and currently cannot be viewed in Veytune.: Dit kanaal heeft een leeftijdsbeperking en kan momenteel niet worden bekeken in Veytune.
   Home:
     View Playlist: Afspeel­lĳst tonen
     Home: Thuis
@@ -795,13 +795,13 @@ Video:
     Theatre Mode: Theater modus
     Hide Stats: Statistieken Verbergen
   IP block: Youtube heeft uw IP adres geblokkeerd. Hierdoor kan u geen videos meer kijken. Probeer om naar een andere VPN of proxy te wisselen.
-  DRMProtected: Videos die beschermd worden door DRM (Digital Rights Management) kunnen niet worden afgespeeld in Rustube omdat ze beschermde closed source onderdelen vereisen. Als u deze video wilt bekijken, probeer het dan via de officiële YouTube website met een web browser die DRM ondersteund.
+  DRMProtected: Videos die beschermd worden door DRM (Digital Rights Management) kunnen niet worden afgespeeld in Veytune omdat ze beschermde closed source onderdelen vereisen. Als u deze video wilt bekijken, probeer het dan via de officiële YouTube website met een web browser die DRM ondersteund.
   Unlisted: Verborgen
   DeArrow:
     Show Original Details: Oorspronkelijke Details Weergeven
     Show Modified Details: Aangepaste Details Weergeven
-  MembersOnly: Members-only videos kunnen niet bekeken worden via Rustube omdat ze een Google login en betaald abonnement op het kanaal van de uploader vereisen.
-  AgeRestricted: Videos met een leeftijdsbeperking kunnen niet via Rustube bekeken worden omdat ze een Google login en een YouTube account met bevestigde leeftijd vereisen.
+  MembersOnly: Members-only videos kunnen niet bekeken worden via Veytune omdat ze een Google login en betaald abonnement op het kanaal van de uploader vereisen.
+  AgeRestricted: Videos met een leeftijdsbeperking kunnen niet via Veytune bekeken worden omdat ze een Google login en een YouTube account met bevestigde leeftijd vereisen.
   Save Watched Progress: Kĳk­voortgang opslaan
   Watched Progress Saved: Kĳk­voortgang opgeslagen
 Playlist:
@@ -937,31 +937,31 @@ This video is unavailable because of missing formats. This can happen due to cou
 Tooltips:
   Player Settings:
     Default Media Format: Selecteer de video indeling die wordt gebruikt wanneer u een video afspeelt. DASH kan video's afspelen met hogere kwaliteitsinstellingen. Legacy gaat niet hoger dan 360p maar gebruikt minder bandbreedte. Audio zal alleen het geluid streamen.
-    Proxy Videos Through Invidious: Rustube zal verbinden met Invidious en daar de video's downloaden in de plaats van de video's rechtstreeks bij YouTube vandaan te halen.
+    Proxy Videos Through Invidious: Veytune zal verbinden met Invidious en daar de video's downloaden in de plaats van de video's rechtstreeks bij YouTube vandaan te halen.
     Scroll Playback Rate Over Video Player: Terwijl de muis zich over de video bevindt, houd de Control-toets (Command-toets op Mac) ingedrukt en scroll met de muis om de afspeelsnelheid te besturen. Houd de Control-toets (Command-toets op Mac) ingedrukt en klik met de linker muisknop om snel terug te schakelen naar de standaard afspeelsnelheid (1x tenzij aangepast in de instellingen).
     Skip by Scrolling Over Video Player: Gebruik het scroll-wieltje om door de video te spoelen, zoals bij MPV.
   Subscription Settings:
-    Fetch Feeds from RSS: Wanneer ingeschakeld zal Rustube RSS gebruiken in plaats van de standaard­methode om uw abonnementen­feed op te halen. RSS is sneller en voorkomt IP-blokkering, maar geeft geen toegang tot sommige informatie zoals de video­duur, live-status en berichten
-    Fetch Automatically: Indien ingeschakeld, haalt Rustube automatisch uw abonnementen­feed op bĳ het opstarten en wanneer een nieuw venster wordt geopend.
+    Fetch Feeds from RSS: Wanneer ingeschakeld zal Veytune RSS gebruiken in plaats van de standaard­methode om uw abonnementen­feed op te halen. RSS is sneller en voorkomt IP-blokkering, maar geeft geen toegang tot sommige informatie zoals de video­duur, live-status en berichten
+    Fetch Automatically: Indien ingeschakeld, haalt Veytune automatisch uw abonnementen­feed op bĳ het opstarten en wanneer een nieuw venster wordt geopend.
   General Settings:
-    Invidious Instance: Dit is de Invidious-instantie waar Rustube mee zal verbinden om API calls te maken.
-    Thumbnail Preference: Alle miniaturen in Rustube zullen worden vervangen met een moment­opname uit de video, worden vervaagd, of worden verborgen, in plaats van de standaard­miniatuur.
-    Fallback to Non-Preferred Backend on Failure: Wanneer het API met voorkeur problemen geeft dan zal Rustube automatisch terugvallen op het alternatieve niet-voorkeur API wanneer deze instelling is ingeschakeld.
-    Preferred API Backend: Kies de backend die Rustube gebruikt om data te verzamelen. De lokale API is een ingebouwde inhoudsverzamelaar. De Invidious API moet worden verbonden met een Invidious server.
+    Invidious Instance: Dit is de Invidious-instantie waar Veytune mee zal verbinden om API calls te maken.
+    Thumbnail Preference: Alle miniaturen in Veytune zullen worden vervangen met een moment­opname uit de video, worden vervaagd, of worden verborgen, in plaats van de standaard­miniatuur.
+    Fallback to Non-Preferred Backend on Failure: Wanneer het API met voorkeur problemen geeft dan zal Veytune automatisch terugvallen op het alternatieve niet-voorkeur API wanneer deze instelling is ingeschakeld.
+    Preferred API Backend: Kies de backend die Veytune gebruikt om data te verzamelen. De lokale API is een ingebouwde inhoudsverzamelaar. De Invidious API moet worden verbonden met een Invidious server.
     Region for Trending: Met trend regio kan je instellen uit welk land je trending video's je wil zien.
-    External Link Handling: "Kies het standaard gedrag voor wanneer een link dat niet kan worden geopend in Rustube is aangeklikt.\nStandaard zal Rustube de aangeklikte link openen in je standaardbrowser.\n"
-    Open Deep Links In New Window: URLs die aan Rustube doorgegeven worden zoals doorverwijzingen van browser extensies of opdrachtenprompt argumenten worden geopend in een nieuw venster.
+    External Link Handling: "Kies het standaard gedrag voor wanneer een link dat niet kan worden geopend in Veytune is aangeklikt.\nStandaard zal Veytune de aangeklikte link openen in je standaardbrowser.\n"
+    Open Deep Links In New Window: URLs die aan Veytune doorgegeven worden zoals doorverwijzingen van browser extensies of opdrachtenprompt argumenten worden geopend in een nieuw venster.
   External Player Settings:
     Custom External Player Arguments: Aangepaste opdrachtregelargumenten, die je wil doorgeven aan de externe videospeler.
     Ignore Warnings: Onderdruk waarschuwingen wanneer de geselecteerde videospeler een opgegeven actie niet ondersteund (bijv. afspeellijsten omkeren, etc.).
-    Custom External Player Executable: Standaard gaat Rustube er vanuit dat de gekozen videospeler kan worden benaderd via het PATH omgevingsvariabele. Wanneer nodig kan er hier een aangepast pad worden ingevoerd.
+    Custom External Player Executable: Standaard gaat Veytune er vanuit dat de gekozen videospeler kan worden benaderd via het PATH omgevingsvariabele. Wanneer nodig kan er hier een aangepast pad worden ingevoerd.
     External Player: 'Door het kiezen van een externe videospeler zal er een icoontje verschijnen op de miniatuur waarmee de video (of afspeellijst indien ondersteund) in de gekozen externe videospeler kan worden geopend. Let op: Invidious-instellingen beïnvloeden externe videospelers niet.'
     DefaultCustomArgumentsTemplate: "(standaard: ‘{defaultCustomArguments}’)"
     Ignore Default Arguments: Stuurt geen standaard­argumenten naar de externe speler, afgezien van de video-URL (bij­voorbeeld afspeel­snelheid, afspeellijst-URL, enz.). Aan­gepaste argumenten worden nog steeds door­gegeven.
   Distraction Free Settings:
     Hide Channels: Voer een kanaal-ID in om alle video's, afspeel­lijsten en het kanaal zelf te verbergen zodat ze niet worden weer­gegeven in zoeken, trending, populairst en aan­bevolen. De ingevoerde kanaal-ID moet volledig overeen­komen en is hoofdletter­gevoelig.
     Hide Subscriptions Live: Deze instelling wordt overschreven door de app-brede instelling ‘{appWideSetting}’, in het gedeelte ‘{subsection}’ van ‘{settingsSection}’
-    Hide Videos, Playlists and Channels Containing Text: Voer een woord, woord­fragment of woord­groep in (niet hoofdletter­gevoelig) om alle video's en afspeel­lijsten waarvan de oorspronkelijke titel dit bevat, in heel Rustube te verbergen, met uit­zondering van alleen geschiedenis, uw afspeel­lijsten en video's in afspeel­lijsten.
+    Hide Videos, Playlists and Channels Containing Text: Voer een woord, woord­fragment of woord­groep in (niet hoofdletter­gevoelig) om alle video's en afspeel­lijsten waarvan de oorspronkelijke titel dit bevat, in heel Veytune te verbergen, met uit­zondering van alleen geschiedenis, uw afspeel­lijsten en video's in afspeel­lijsten.
     Hide Videos on Watch: Verbergt bekeken video's op de tabbladen Video's, Shorts en Live; op de pagina's Abonnementen en Kanalen. Dit heeft geen invloed op het tabblad Thuis op kanaal­pagina's
   SponsorBlock Settings:
     UseDeArrowTitles: Vervangt videotitels met door gebruikers ingediende titels van DeArrow.

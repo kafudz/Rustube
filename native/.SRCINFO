@@ -1,8 +1,8 @@
-pkgbase = rustube
+pkgbase = veytune
 	pkgdesc = Native Rust YouTube client powered by yt-dlp
 	pkgver = 0.2.0
 	pkgrel = 3
-	url = https://github.com/kafudz/rustube
+	url = https://github.com/kafudz/veytune
 	arch = x86_64
 	arch = aarch64
 	license = AGPL-3.0-or-later
@@ -25,11 +25,11 @@ pkgbase = rustube
 	optdepends = noto-fonts: default UI font
 	optdepends = noto-fonts-cjk: CJK fallback font (second loaded)
 	optdepends = ttf-dejavu: fallback font for sidebar icon glyphs
-	provides = rustube-git
-	conflicts = rustube-git
+	provides = veytune-git
+	conflicts = veytune-git
 	options = !strip
 	options = !debug
-	source = rustube::git+https://github.com/kafudz/rustube.git#tag=v0.2.0
+	source = veytune::git+https://github.com/kafudz/veytune.git#tag=v0.2.0
 	sha256sums = SKIP
 
-pkgname = rustube
+pkgname = veytune

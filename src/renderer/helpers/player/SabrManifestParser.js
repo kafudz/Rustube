@@ -125,7 +125,7 @@ class SabrManifestParser {
    * @returns {Promise<shaka.extern.Manifest>}
    */
   async start(uri, { filter, networkingEngine }) {
-    // As SABR manifests are a Rustube internal thing we can skip going through the networking engine
+    // As SABR manifests are a Veytune internal thing we can skip going through the networking engine
     // because we know it will always have the same format
 
     // "data:" (5) + mime type length + "," (1)

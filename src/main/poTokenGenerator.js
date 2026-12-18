@@ -41,7 +41,7 @@ let firstTime = true
  *
  * This is intentionally split out into it's own thing, with it's own in-memory session,
  * as the BotGuard stuff accesses the global `document` and `window` objects and also requires making some requests.
- * So we definitely don't want it running in the same places as the rest of the Rustube code with the user data.
+ * So we definitely don't want it running in the same places as the rest of the Veytune code with the user data.
  * @param {string} videoId
  * @param {string} context
  * @param {string} initialAttestationData

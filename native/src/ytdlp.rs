@@ -168,7 +168,7 @@ fn entries_to_videos(entries: Vec<Option<VideoDump>>) -> Vec<Video> {
 }
 
 /// Ask the kernel to kill the child when the spawning thread dies
-/// (Linux `PR_SET_PDEATHSIG`). Covers SIGKILL of rustube, where `on_exit`
+/// (Linux `PR_SET_PDEATHSIG`). Covers SIGKILL of veytune, where `on_exit`
 /// never runs and yt-dlp/mpv would otherwise be orphaned. No-op elsewhere.
 pub fn set_pdeathsig(cmd: &mut std::process::Command) {
     set_pdeathsig_with_signal(cmd, libc::SIGTERM);
@@ -203,8 +203,9 @@ struct CapturedOutput {
 
 impl YtDlp {
     pub fn new() -> Self {
-        // RUSTUBE_YT_DLP_PATH preferred; FREETUBE_YT_DLP_PATH (pre-rename) still honoured.
-        let executable = std::env::var_os("RUSTUBE_YT_DLP_PATH")
+        // VEYTUNE_YT_DLP_PATH preferred; RUSTUBE_/FREETUBE_ (pre-rename) still honoured.
+        let executable = std::env::var_os("VEYTUNE_YT_DLP_PATH")
+            .or_else(|| std::env::var_os("RUSTUBE_YT_DLP_PATH"))
             .or_else(|| std::env::var_os("FREETUBE_YT_DLP_PATH"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("yt-dlp"));
@@ -934,7 +935,7 @@ mod tests {
     fn download_parses_progress_from_stdout() {
         use std::sync::{atomic::AtomicBool, mpsc, Arc};
 
-        let dir = std::env::temp_dir().join(format!("rustube-ytdlp-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("veytune-ytdlp-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let stub = dir.join("yt-dlp-stub");
         std::fs::write(
@@ -1007,7 +1008,7 @@ mod tests {
             atomic::{AtomicBool, Ordering},
             Arc,
         };
-        let dir = std::env::temp_dir().join(format!("rustube-cancel-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("veytune-cancel-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let stub = dir.join("yt-dlp-sleep");
         std::fs::write(&stub, "#!/bin/sh\nsleep 30\n").unwrap();

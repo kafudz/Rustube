@@ -1,8 +1,8 @@
 [Desktop Entry]
-Name=Rustube
+Name=Veytune
 Comment=A native Rust YouTube client powered by yt-dlp
-Exec=rustube
+Exec=veytune
 Terminal=false
 Type=Application
-Icon=rustube
+Icon=veytune
 Categories=AudioVideo;Video;Player;Network;

@@ -3,7 +3,7 @@
 
 use super::*;
 
-impl RustubeApp {
+impl VeytuneApp {
     /// Persist the current player's position for its video (if any).
     pub(super) fn save_player_progress(&mut self) {
         if let Some(session) = &self.player {
@@ -72,7 +72,7 @@ impl RustubeApp {
     pub(super) fn apply_quality(&mut self, quality: String) {
         self.settings.quality_override = quality;
         if let Err(error) = storage::save_settings(&self.settings) {
-            eprintln!("rustube: could not save quality preference: {error}");
+            eprintln!("veytune: could not save quality preference: {error}");
         }
         self.restart_current_playback();
     }
@@ -80,7 +80,7 @@ impl RustubeApp {
     pub(super) fn apply_perf(&mut self, preset: String) {
         self.settings.performance = preset;
         if let Err(error) = storage::save_settings(&self.settings) {
-            eprintln!("rustube: could not save performance preset: {error}");
+            eprintln!("veytune: could not save performance preset: {error}");
         }
         self.restart_current_playback();
     }
@@ -141,7 +141,7 @@ impl RustubeApp {
                     self.settings.max_height
                 )
             ))
-            .arg("--title=Rustube");
+            .arg("--title=Veytune");
         if self.settings.sponsorblock {
             command.arg("--sponsorblock-mark=all");
         }
@@ -162,7 +162,7 @@ impl RustubeApp {
                 }
                 Err(error) => {
                     self.embed_failed = true;
-                    eprintln!("rustube: X11 embed unavailable ({error}); using mpv window");
+                    eprintln!("veytune: X11 embed unavailable ({error}); using mpv window");
                     None
                 }
             },
@@ -198,7 +198,7 @@ impl RustubeApp {
             // the external-window launch below without IPC control.
             let path = private_runtime_dir().map(|base| {
                 let path = base.join(format!(
-                    "rustube-mpv-{}-{}.sock",
+                    "veytune-mpv-{}-{}.sock",
                     std::process::id(),
                     self.mpv_counter
                 ));
@@ -238,7 +238,7 @@ impl RustubeApp {
                             Ok((handle, events)) => Some((handle, events)),
                             Err(error) => {
                                 eprintln!(
-                                "rustube: mpv IPC unavailable ({error}); external playback only"
+                                "veytune: mpv IPC unavailable ({error}); external playback only"
                             );
                                 None
                             }
@@ -685,7 +685,7 @@ impl RustubeApp {
         // last resort on platforms without a runtime dir.
         let tmp = private_runtime_dir()
             .unwrap_or_else(std::env::temp_dir)
-            .join(format!("rustube-shot-{}-{stamp}.png", std::process::id()));
+            .join(format!("veytune-shot-{}-{stamp}.png", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         session.handle.screenshot_to_file(&tmp.to_string_lossy());
         let (tx, rx) = mpsc::channel();
@@ -736,9 +736,9 @@ impl RustubeApp {
                     String::new()
                 };
                 if resized {
-                    format!("rustube-{secs}{suffix}-{target_w}w.png")
+                    format!("veytune-{secs}{suffix}-{target_w}w.png")
                 } else {
-                    format!("rustube-{secs}{suffix}.png")
+                    format!("veytune-{secs}{suffix}.png")
                 }
             };
             let mut final_path = dir.join(make_name(1));

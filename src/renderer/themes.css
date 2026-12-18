@@ -59,7 +59,7 @@ body:not(.hotPink, .pastelPink) {
   --scrollbar-text-color-hover: var(--primary-text-color);
 }
 
-/* Themes that use the main Rustube logo */
+/* Themes that use the main Veytune logo */
 .system[data-system-theme*='light'],
 .light,
 .system[data-system-theme*='dark'],
@@ -72,7 +72,7 @@ body:not(.hotPink, .pastelPink) {
   --logo-tertiary-color: #000;
 }
 
-/* Text "app" should be visible but retain Rustube color logo */
+/* Text "app" should be visible but retain Veytune color logo */
 .system[data-system-theme*='dark'],
 .dark,
 .black {

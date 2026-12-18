@@ -1,5 +1,5 @@
 // Based on https://github.com/shaka-project/shaka-player/blob/main/lib/dash/webm_segment_index_parser.js
-// Adapted for use in Rustube:
+// Adapted for use in Veytune:
 // - General changes such as removing Closure compiler specific stuff
 // - Rewritten to use functions instead of a class
 // - The segment URLs receive the start time and segment number

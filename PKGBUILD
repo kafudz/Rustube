@@ -1,13 +1,13 @@
-# Maintainer: Rustube contributors
-# VCS package for Rustube (tracks the main branch).
+# Maintainer: Veytune contributors
+# VCS package for Veytune (tracks the main branch).
 # Build from a clean, empty directory (never from the repository root).
 
-pkgname=rustube-git
+pkgname=veytune-git
 pkgver=0.2.0.r0.g0000000
 pkgrel=1
 pkgdesc='Native Rust YouTube client powered by yt-dlp and mpv'
 arch=('x86_64' 'aarch64')
-url='https://github.com/kafudz/rustube'
+url='https://github.com/kafudz/veytune'
 license=('AGPL-3.0-or-later')
 depends=(
   'curl'
@@ -25,18 +25,18 @@ depends=(
   'yt-dlp'
 )
 makedepends=('cargo' 'git')
-provides=('rustube')
+provides=('veytune')
 optdepends=('noto-fonts: default UI font'
             'noto-fonts-cjk: CJK fallback font (second loaded)'
             'ttf-dejavu: fallback font for sidebar icon glyphs')
-conflicts=('rustube')
+conflicts=('veytune')
 # The Cargo release profile already strips the binary.
 options=('!strip' '!debug')
-source=("rustube::git+$url.git#branch=main")
+source=("veytune::git+$url.git#branch=main")
 sha256sums=('SKIP')
 
 pkgver() {
-  cd "$srcdir/rustube"
+  cd "$srcdir/veytune"
   local ver rev commit
   ver="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' native/Cargo.toml)"
   rev="$(git rev-list --count HEAD)"
@@ -46,14 +46,14 @@ pkgver() {
 }
 
 prepare() {
-  cd "$srcdir/rustube/native"
+  cd "$srcdir/veytune/native"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_HOME="$srcdir/cargo-home"
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
 }
 
 build() {
-  cd "$srcdir/rustube/native"
+  cd "$srcdir/veytune/native"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_INCREMENTAL=0
@@ -64,7 +64,7 @@ build() {
 }
 
 check() {
-  cd "$srcdir/rustube/native"
+  cd "$srcdir/veytune/native"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_INCREMENTAL=0
@@ -73,13 +73,13 @@ check() {
 }
 
 package() {
-  local repo="$srcdir/rustube"
+  local repo="$srcdir/veytune"
 
-  install -Dm755 "$srcdir/cargo-target/release/rustube" "$pkgdir/usr/bin/rustube"
+  install -Dm755 "$srcdir/cargo-target/release/veytune" "$pkgdir/usr/bin/veytune"
   install -Dm644 "$repo/_icons/icon.svg" \
-    "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustube.svg"
-  install -Dm644 "$repo/native/rustube.desktop" \
-    "$pkgdir/usr/share/applications/rustube.desktop"
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/veytune.svg"
+  install -Dm644 "$repo/native/veytune.desktop" \
+    "$pkgdir/usr/share/applications/veytune.desktop"
   install -Dm644 "$repo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$repo/native/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$repo/native/MIGRATION_STATUS.md" \

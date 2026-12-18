@@ -255,7 +255,7 @@ Settings:
     Auto Load Next Page:
       Tooltip: Kargatu orri eta iruzkin gehigarriak automatikoki.
       Label: Kargatu automatikoki hurrengo orria
-    Open Deep Links In New Window: Ireki Rustubera pasatu diren URLak leiho berri batean
+    Open Deep Links In New Window: Ireki Veytunera pasatu diren URLak leiho berri batean
     Minimize to system tray: Minimizatu sistemaren erretiluan
   Theme Settings:
     Theme Settings: 'Gaia'
@@ -376,7 +376,7 @@ Settings:
     Secondary Color Theme: 'Gaiaren bigarren mailako kolorea'
         #* Main Color Theme
     Hide Side Bar Labels: Ezkutatu alboko barraren etiketak
-    Hide Rustube Header Logo: Ezkutatu Rustube goiburuko logotipoa
+    Hide Veytune Header Logo: Ezkutatu Veytune goiburuko logotipoa
   Player Settings:
     Player Settings: 'Erreproduzitzailea'
     Play Next Video: 'Automatikoki erreproduzitu gomendatutako bideoak'
@@ -529,7 +529,7 @@ Settings:
     Select Export Type: 'Hautatu esportazio mota'
     Import Subscriptions: 'Inportatu harpidetzak'
     Export Subscriptions: 'Esportatu harpidetzak'
-    Export Rustube: 'Esportatu Freetube'
+    Export Veytune: 'Esportatu Freetube'
     Export YouTube: 'Esportatu Youtube'
     Export NewPipe: 'Esportatu Newpipe'
     Import History: 'Inportatu historikoa'
@@ -554,9 +554,9 @@ Settings:
     Playlist insufficient data: Ez dago datu nahikorik "{playlist}" erreprodukzio-zerrendarentzat, elementua saltatzen
     History File: Historikoaren fitxategia
     Playlist File: Erreprodukzio-zerrendaren fitxategia
-    Export Playlists For Older Rustube Versions:
-      Label: Esportatu erreprodukzio zerrendak Rustube bertsio zaharretarako
-      Tooltip: "Aukera honek erreprodukzio-zerrenda guztietako bideoak \"Gogokoak\" izeneko erreprodukzio-zerrenda batera esportatzen ditu.\nNola esportatu eta inportatu bideoak erreprodukzio-zerrendetan Rustube-ren bertsio zaharrago baterako:\n 1. Esportatu zure erreprodukzio zerrendak aukera hau gaituta.\n 2. Ezabatu lehendik dituzun erreprodukzio-zerrenda guztiak Pribatutasun-ezarpenetan dagoen Kendu zerrenda guztiak aukera erabiliz.\n 3. Abiarazi Rustube-ren bertsio zaharra eta inportatu esportatutako erreprodukzio-zerrendak.\""
+    Export Playlists For Older Veytune Versions:
+      Label: Esportatu erreprodukzio zerrendak Veytune bertsio zaharretarako
+      Tooltip: "Aukera honek erreprodukzio-zerrenda guztietako bideoak \"Gogokoak\" izeneko erreprodukzio-zerrenda batera esportatzen ditu.\nNola esportatu eta inportatu bideoak erreprodukzio-zerrendetan Veytune-ren bertsio zaharrago baterako:\n 1. Esportatu zure erreprodukzio zerrendak aukera hau gaituta.\n 2. Ezabatu lehendik dituzun erreprodukzio-zerrenda guztiak Pribatutasun-ezarpenetan dagoen Kendu zerrenda guztiak aukera erabiliz.\n 3. Abiarazi Veytune-ren bertsio zaharra eta inportatu esportatutako erreprodukzio-zerrendak.\""
     Subscription File: Harpidetza-fitxategia
     Search history file: Bilaketa-historiaren fitxategia
     Search history: Bilaketa-historia
@@ -588,7 +588,7 @@ Settings:
     Region: 'Eskualdea'
     City: 'Hiria'
     Error getting network information. Is your proxy configured properly?: 'Errore bat gertatu da sareko informazioa eskuratzean. Zure proxy-a behar bezala konfiguratuta al dago?'
-    Proxy Warning: Rustubek ez du proxy-rik, baina kanpoko proxy batera konekta daiteke, adibidez, zure makinan Tor gisa exekutatzen den bat edo kanpoko proxy bat, VPN batzuek emandako proxy bat bezala. Aktibatuta badago, ziurtatu proxy/Tor behar bezala konfiguratuta dagoela, edo Rustubek ezingo du daturik lortu.
+    Proxy Warning: Veytunek ez du proxy-rik, baina kanpoko proxy batera konekta daiteke, adibidez, zure makinan Tor gisa exekutatzen den bat edo kanpoko proxy bat, VPN batzuek emandako proxy bat bezala. Aktibatuta badago, ziurtatu proxy/Tor behar bezala konfiguratuta dagoela, edo Veytunek ezingo du daturik lortu.
     Proxy Username: Proxy-aren erabiltzailea
     Proxy Password: Proxy-aren pasahitza
   External Player Settings:
@@ -653,7 +653,7 @@ About:
   Downloads / Changelog: 'Deskargak / Aldaketen erregistroa'
   GitHub releases: 'Github-eko argitalpenak'
   Help: 'Laguntza'
-  Rustube Wiki: 'Freetuberen wikia'
+  Veytune Wiki: 'Freetuberen wikia'
   FAQ: 'Ohiko galderak'
   Report a problem: 'Arazo baten berri eman'
   GitHub issues: 'Github-en gaiak'
@@ -671,7 +671,7 @@ About:
   AGPLv3: AGPLv3
   Licensed under the {licenseLink}: '{licenseLink} lizentziapekoa'
   Please read the {roomRulesLink}: Mesedez, irakurri {roomRulesLink}
-  Rustube is made possible by {creditsPageLink}: Rustube {creditsPageLink}-ri esker posible da
+  Veytune is made possible by {creditsPageLink}: Veytune {creditsPageLink}-ri esker posible da
 Profile:
   Profile Select: 'Hautatu profila'
   Profile Filter: 'Profil-iragazkia'
@@ -749,7 +749,7 @@ Channel:
     Details: Xehetasunak
     Links: Estekak
   This channel does not exist: Kanal hau ez da existitzen
-  This channel is age-restricted and currently cannot be viewed in Rustube.: Kanal hau adin mugatuta dago eta une honetan ezin da ikusi Rustuben.
+  This channel is age-restricted and currently cannot be viewed in Veytune.: Kanal hau adin mugatuta dago eta une honetan ezin da ikusi Veytunen.
   Shorts:
     This channel does not currently have any shorts: Une honetan kanal honek ez du bideo laburrik
   Releases:
@@ -760,7 +760,7 @@ Channel:
     votes: '{votes} boto'
     This channel currently does not have any posts: Une honetan kanal honek ez du argitalpenik
     Reveal Answers: Erakutsi erantzunak
-    Video hidden by Rustube: Rustubek ezkutatutako bideoa
+    Video hidden by Veytune: Veytunek ezkutatutako bideoa
     View Full Post: Ikusi mezu osoa
     Viewing Posts Only Supported By Invidious: Argitalpenak ikustea Invidious-ek soilik onartzen du. Zoaz kanal baten komunitatearen fitxara bertan edukia ikusteko Invidious gabe.
   Channel Tabs: Kanalaren fitxak
@@ -882,14 +882,14 @@ Video:
     Full Window: Leiho osoa
     Autoplay is off: Autoerreprodukzioa desaktibatuta dago
     Autoplay is on: Autoerreprodukzioa aktibatuta dago
-  MembersOnly: Kideentzat baino ez diren bideoak ezin dira Rustuberekin ikusi, Googleren saioa hastea eta eduki sortzailearen kanalari ordaindutako bazkidetza eskatzen baitute.
+  MembersOnly: Kideentzat baino ez diren bideoak ezin dira Veytunerekin ikusi, Googleren saioa hastea eta eduki sortzailearen kanalari ordaindutako bazkidetza eskatzen baitute.
   Unlisted: Zerrendatu gabeak
-  AgeRestricted: Adin muga duten bideoak ezin dira Rustuberekin ikusi, Googlen saioa hasi eta adinak egiaztatutako YouTubeko kontu bat erabili behar delako.
+  AgeRestricted: Adin muga duten bideoak ezin dira Veytunerekin ikusi, Googlen saioa hasi eta adinak egiaztatutako YouTubeko kontu bat erabili behar delako.
   IP block: YouTube-k zure IP helbidea blokeatu du bideoak ikus ez ditzazun, edo baliteke bideo honek adingabeak agertzen diren edukia izatea; YouTube-k eduki horretarako sarbidea mugatzen die saioa hasi ez duten erabiltzaileei. IP blokeo bat bada, saiatu beste VPN edo proxy bat erabiltzen.
   DeArrow:
     Show Original Details: Erakutsi jatorrizko xehetasunak
     Show Modified Details: Erakutsi aldatutako xehetasunak
-  DRMProtected: DRM babestutako bideoak ezin dira erreproduzitu Rustuben, kode itxiko osagai jabedunak behar baitituzte. Bideo hau ikusi nahi baduzu, ikusi YouTube webgune ofizialean DRM gaituta duen web arakatzaile batean.
+  DRMProtected: DRM babestutako bideoak ezin dira erreproduzitu Veytunen, kode itxiko osagai jabedunak behar baitituzte. Bideo hau ikusi nahi baduzu, ikusi YouTube webgune ofizialean DRM gaituta duen web arakatzaile batean.
 #& Playlists
   Save Watched Progress: Gorde ikusitako aurrerapena
   Watched Progress Saved: Ikusitako aurrerapena gordeta
@@ -897,7 +897,7 @@ Video:
     'Remaining preroll-ad time: {remindingTimeSeconds}s': 'Aurre-iragarkiaren gainerako denbora: {remindingTimeSeconds}s'
     'Remaining SABR backoff time: {remindingTimeSeconds}s': 'SABR atzerapen denbora geratzen da: {remindingTimeSeconds}s'
   Popout Live Chat: Erakutsi txata
-  Private: Bideo pribatuak ezin dira ikusi Rustube-n, Google-ren saioa irekitzea eta bideoaren jabetza behar baitute.
+  Private: Bideo pribatuak ezin dira ikusi Veytune-n, Google-ren saioa irekitzea eta bideoaren jabetza behar baitute.
   Collapse Playlist: Tolestu erreprodukzio-zerrenda
   Expand Playlist: Zabaldu erreprodukzio-zerrenda
   Premiere: Estreinaldia
@@ -987,21 +987,21 @@ Up Next: 'Hurrengoa'
 #Tooltips
 Tooltips:
   General Settings:
-    Preferred API Backend: 'Aukeratu Rustubek datuak lortzeko erabiltzen duen motorra. Tokiko APIa integratutako erauzgailua da. Invidious APIak Invidious zerbitzari bat behar du konektatzeko.'
-    Fallback to Non-Preferred Backend on Failure: 'Zure hobetsitako APIak arazoren bat duenean, Rustube automatikoki saiatuko da hobetsi ez den APIa erabiltzen ordezko metodo gisa, posible denean.'
-    Thumbnail Preference: 'Rustubeko miniatura guztiak bideoaren fotograma batekin ordezkatuko dira, lausotuta edo ezkutatuta, lehenetsitako miniaturaren ordez.'
-    Invidious Instance: 'Rustube API deietarako konektatuko den Invidious instantzia. Ezarpen honen aldaketek uneko leihoari soilik eragiten diote, instantzia hau lehenetsi gisa ezartzen ez baduzu.'
+    Preferred API Backend: 'Aukeratu Veytunek datuak lortzeko erabiltzen duen motorra. Tokiko APIa integratutako erauzgailua da. Invidious APIak Invidious zerbitzari bat behar du konektatzeko.'
+    Fallback to Non-Preferred Backend on Failure: 'Zure hobetsitako APIak arazoren bat duenean, Veytune automatikoki saiatuko da hobetsi ez den APIa erabiltzen ordezko metodo gisa, posible denean.'
+    Thumbnail Preference: 'Veytuneko miniatura guztiak bideoaren fotograma batekin ordezkatuko dira, lausotuta edo ezkutatuta, lehenetsitako miniaturaren ordez.'
+    Invidious Instance: 'Veytune API deietarako konektatuko den Invidious instantzia. Ezarpen honen aldaketek uneko leihoari soilik eragiten diote, instantzia hau lehenetsi gisa ezartzen ez baduzu.'
     Region for Trending: 'Joeren eskualdeak aukera ematen dizu bistaratu nahi dituzun herrialdeko joerako bideoak hautatzeko.'
     External Link Handling: "Lehenetsitako portaera hautatu, Freetuben ireki ezin den esteka bat klikatua izan denean.\nLehentasunez, Freetubek lehenetsitako nabigatazailean irekiko du klikatutako esteka.\n"
-    Open Deep Links In New Window: Rustubera pasatzen diren URLak, birbideratzeko arakatzailearen luzapenek edo komando-lerroko argumentuek, leiho berri batean irekiko dira.
+    Open Deep Links In New Window: Veytunera pasatzen diren URLak, birbideratzeko arakatzailearen luzapenek edo komando-lerroko argumentuek, leiho berri batean irekiko dira.
   Player Settings:
     Proxy Videos Through Invidious: 'Bideoak hornitzeko Invidiousera konektatuko da, YouTubera zuzeneko konexioa egin beharrean.'
     Default Media Format: 'Ezarri bideo bat erreproduzitzean erabiliko diren formatuak. DASH formatuek kalitate handiagoak erreproduzi ditzakete. Legatu diren formatuek gehienez 360p-ra mugatuta daude, baina banda-zabalera gutxiago erabiltzen dute. Audio formatuak audio-jarioak soilik dira.'
     Scroll Playback Rate Over Video Player: Kursorea bideoaren gainean denean, kontrol tekla sakatu eta mantendu (Komando tekla MACetan) eta saguaren gurpila aurrera eta atzera mugiarazi erreprodukzio tasa kontrolatzeko. Kontrol tekla sakatu eta mantendu (Komando tekla MACetan) eta ondoren saguaren ezkerreko botoia sakatu, lehenetsitako erreprodukzio tasara itzultzeko (1x baldin eta ezarpenetan aldaketarik egin ez bada).
     Skip by Scrolling Over Video Player: Erabili korritze-gurpila bideoa saltatzeko, MPV estiloa.
   Subscription Settings:
-    Fetch Feeds from RSS: 'Gaituta dagoenean, Rustubek RSS erabiliko du bere metodo lehenetsiaren ordez zure harpidetza-jarioa lortzeko. RSS azkarragoa da eta IP blokeatzea eragozten du, baina ez du informazio jakin bat ematen, hala nola bideoaren iraupena, zuzeneko egoera edo argitalpenak'
-    Fetch Automatically: Gaituta dagoenean, Rustubek automatikoki eskuratuko du zure harpidetza-jarioa abiaraztean eta leiho berri bat irekitzen denean.
+    Fetch Feeds from RSS: 'Gaituta dagoenean, Veytunek RSS erabiliko du bere metodo lehenetsiaren ordez zure harpidetza-jarioa lortzeko. RSS azkarragoa da eta IP blokeatzea eragozten du, baina ez du informazio jakin bat ematen, hala nola bideoaren iraupena, zuzeneko egoera edo argitalpenak'
+    Fetch Automatically: Gaituta dagoenean, Veytunek automatikoki eskuratuko du zure harpidetza-jarioa abiaraztean eta leiho berri bat irekitzen denean.
 
 # Toast Messages
   External Player Settings:
@@ -1013,7 +1013,7 @@ Tooltips:
     Ignore Default Arguments: Ez bidali argumentu lehenetsirik kanpoko erreproduzitzaileari bideoaren URLaz gain (adibidez, erreprodukzio-tasa, erreprodukzio-zerrendaren URLa, etab.). Argumentu pertsonalizatuak transmitituko dira oraindik.
   Distraction Free Settings:
     Hide Channels: Sartu kanalaren ID bat bideo, erreprodukzio-zerrenda eta kanala bera bilaketetan, joeran, ezagunenetan eta gomendagarrienetan ager ez dadin ezkutatzeko. Sartutako kanalaren IDak guztiz bat etorri behar du eta maiuskulak eta minuskulak bereizten ditu.
-    Hide Videos, Playlists and Channels Containing Text: Idatzi hitz bat, hitz-zati bat edo esaldi bat (maiuskulak eta minuskulak bereizten ez diren) jatorrizko izenburuak Rustube osoan duten bideo eta erreprodukzio-zerrenda guztiak ezkutatzeko, historia, zure erreprodukzio-zerrendak eta erreprodukzio-zerrenden barneko bideoak soilik kenduta.
+    Hide Videos, Playlists and Channels Containing Text: Idatzi hitz bat, hitz-zati bat edo esaldi bat (maiuskulak eta minuskulak bereizten ez diren) jatorrizko izenburuak Veytune osoan duten bideo eta erreprodukzio-zerrenda guztiak ezkutatzeko, historia, zure erreprodukzio-zerrendak eta erreprodukzio-zerrenden barneko bideoak soilik kenduta.
     Hide Subscriptions Live: Ezarpen hau aplikazio osorako "{appWideSetting}" ezarpenak ordezkatzen du, "{settingsSection}" ataleko "{subsection}" atalean
     Hide Videos on Watch: Ikusitako bideoak ezkutatzen ditu Harpidetza eta Kanalen orrialdeetako Bideoak, Laburpenak eta Zuzeneko fitxetatik. Honek ez dio eragiten Kanalen orrialdeetako Hasiera fitxari
   Experimental Settings:

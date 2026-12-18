@@ -103,7 +103,7 @@ impl Workers {
         }
         if !self.handles.is_empty() {
             eprintln!(
-                "rustube: {} worker thread(s) still running at shutdown; detaching",
+                "veytune: {} worker thread(s) still running at shutdown; detaching",
                 self.handles.len()
             );
             self.handles.clear();
@@ -413,7 +413,7 @@ impl CategoryKind {
     }
 }
 
-pub struct RustubeApp {
+pub struct VeytuneApp {
     ytdlp: YtDlp,
     yt_dlp_version: Option<String>,
     query: String,
@@ -521,7 +521,7 @@ pub struct RustubeApp {
     egui_ctx: egui::Context,
 }
 
-/// Per-user private runtime directory: `$XDG_RUNTIME_DIR/rustube`,
+/// Per-user private runtime directory: `$XDG_RUNTIME_DIR/veytune`,
 /// created (if needed) with mode 0700 on the subdirectory only —
 /// the shared runtime dir itself is never chmodded. Returns None
 /// when no runtime dir exists (rare on desktop Linux); callers
@@ -529,7 +529,7 @@ pub struct RustubeApp {
 /// to them (mpv IPC), or degrade to the public temp dir for
 /// inherently ephemeral files (screenshots).
 fn private_runtime_dir() -> Option<PathBuf> {
-    let dir = dirs::runtime_dir()?.join("rustube");
+    let dir = dirs::runtime_dir()?.join("veytune");
     #[cfg(unix)]
     {
         use std::io::ErrorKind;
@@ -627,7 +627,7 @@ fn normalize_address_input(raw: &str) -> Option<String> {
     }
 }
 
-impl RustubeApp {
+impl VeytuneApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         // Compact, low-contrast dark theme: dense spacing, small radii,
         // thin scrollbars, one restrained red accent used sparingly.
@@ -912,7 +912,7 @@ impl RustubeApp {
         );
         self.library.history.truncate(500);
         if let Err(error) = storage::save_library(&self.library) {
-            eprintln!("rustube: could not persist history: {error}");
+            eprintln!("veytune: could not persist history: {error}");
         }
     }
 
@@ -994,7 +994,7 @@ impl RustubeApp {
 
     fn save_library_best_effort(&mut self) {
         if let Err(error) = storage::save_library(&self.library) {
-            eprintln!("rustube: could not persist library: {error}");
+            eprintln!("veytune: could not persist library: {error}");
         }
     }
 
@@ -1240,7 +1240,7 @@ impl RustubeApp {
                     match storage::save_settings(&self.settings) {
                         Ok(()) => {}
                         Err(error) => {
-                            eprintln!("rustube: could not save imported settings: {error}")
+                            eprintln!("veytune: could not save imported settings: {error}")
                         }
                     }
                     let stats = self.library.merge_import(data);
@@ -1525,7 +1525,7 @@ impl RustubeApp {
                     }
                     Err(error) => {
                         self.feed_failed += 1;
-                        eprintln!("rustube: feed fetch for {channel_id} failed: {error}");
+                        eprintln!("veytune: feed fetch for {channel_id} failed: {error}");
                     }
                 }
             }
@@ -1651,7 +1651,7 @@ impl RustubeApp {
                     self.thumbnails.insert(video_id, (texture, size));
                 }
                 Err(error) => {
-                    eprintln!("rustube: thumbnail fetch failed for {video_id}: {error}");
+                    eprintln!("veytune: thumbnail fetch failed for {video_id}: {error}");
                     self.thumb_failed.insert(video_id);
                 }
             }
@@ -1695,7 +1695,7 @@ impl RustubeApp {
     }
 }
 
-impl eframe::App for RustubeApp {
+impl eframe::App for VeytuneApp {
     /// Central worker shutdown: signal cancellation to downloads and the
     /// feed refresh, quit+join the mpv IPC threads via `stop_player`, then
     /// join every registered worker (search, version, import, thumbnails,

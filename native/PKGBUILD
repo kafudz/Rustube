@@ -1,10 +1,10 @@
-# Rustube release package. Build this file from a clean directory.
-pkgname=rustube
+# Veytune release package. Build this file from a clean directory.
+pkgname=veytune
 pkgver=0.2.0
 pkgrel=3
 pkgdesc='Native Rust YouTube client powered by yt-dlp'
 arch=('x86_64' 'aarch64')
-url='https://github.com/kafudz/rustube'
+url='https://github.com/kafudz/veytune'
 license=('AGPL-3.0-or-later')
 depends=(
   'curl'
@@ -22,18 +22,18 @@ depends=(
   'yt-dlp'
 )
 makedepends=('cargo' 'git' 'rust')
-provides=('rustube-git')
-conflicts=('rustube-git')
+provides=('veytune-git')
+conflicts=('veytune-git')
 optdepends=('noto-fonts: default UI font'
             'noto-fonts-cjk: CJK fallback font (second loaded)'
             'ttf-dejavu: fallback font for sidebar icon glyphs')
 # Binary is already stripped by Cargo's release profile.
 options=('!strip' '!debug')
-source=("rustube::git+https://github.com/kafudz/rustube.git#tag=v${pkgver}")
+source=("veytune::git+https://github.com/kafudz/veytune.git#tag=v${pkgver}")
 sha256sums=('SKIP')
 
 build() {
-  cd "$srcdir/rustube/native"
+  cd "$srcdir/veytune/native"
 
   # Keep Cargo's registry/cache inside makepkg's build tree. The target
   # dir is passed explicitly (not via env) so package() can always find
@@ -49,7 +49,7 @@ build() {
 }
 
 check() {
-  cd "$srcdir/rustube/native"
+  cd "$srcdir/veytune/native"
 
   export CARGO_HOME="$srcdir/cargo-home"
   export CARGO_INCREMENTAL=0
@@ -59,29 +59,29 @@ check() {
 }
 
 package() {
-  local repo_dir="$srcdir/rustube"
+  local repo_dir="$srcdir/veytune"
   local native_dir="$repo_dir/native"
 
   # Resolve the built binary, tolerating both target-dir layouts.
   local binary=""
   local candidate
   for candidate in \
-    "$srcdir/cargo-target/release/rustube" \
-    "$srcdir/rustube/native/target/release/rustube"; do
+    "$srcdir/cargo-target/release/veytune" \
+    "$srcdir/veytune/native/target/release/veytune"; do
     if [[ -f "$candidate" ]]; then
       binary="$candidate"
       break
     fi
   done
   if [[ -z "$binary" ]]; then
-    error "rustube binary not found under $srcdir/cargo-target/release or $srcdir/rustube/native/target/release"
+    error "veytune binary not found under $srcdir/cargo-target/release or $srcdir/veytune/native/target/release"
     return 1
   fi
 
-  install -Dm755 "$binary" "$pkgdir/usr/bin/rustube"
-  install -Dm644 "$repo_dir/_icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustube.svg"
+  install -Dm755 "$binary" "$pkgdir/usr/bin/veytune"
+  install -Dm644 "$repo_dir/_icons/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/veytune.svg"
   install -Dm644 "$repo_dir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$native_dir/rustube.desktop" "$pkgdir/usr/share/applications/rustube.desktop"
+  install -Dm644 "$native_dir/veytune.desktop" "$pkgdir/usr/share/applications/veytune.desktop"
   install -Dm644 "$native_dir/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$native_dir/MIGRATION_STATUS.md" "$pkgdir/usr/share/doc/$pkgname/MIGRATION_STATUS.md"
 }

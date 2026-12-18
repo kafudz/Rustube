@@ -309,7 +309,7 @@ Settings:
     Disable Smooth Scrolling: ''
     UI Scale: ''
     Hide Side Bar Labels: ''
-    Hide Rustube Header Logo: ''
+    Hide Veytune Header Logo: ''
     Base Theme:
       Base Theme: ''
       Black: ''
@@ -570,14 +570,14 @@ Settings:
     History File: ''
     Playlist File: ''
     Export Subscriptions: ''
-    Export Rustube: ''
+    Export Veytune: ''
     Export YouTube: ''
     Export NewPipe: ''
     Import History: ''
     Export History: ''
     Import Playlists: ''
     Export Playlists: ''
-    Export Playlists For Older Rustube Versions:
+    Export Playlists For Older Veytune Versions:
       Label: ''
       # |- = Keep newlines, No newline at end
       Tooltip: |
@@ -653,7 +653,7 @@ About:
   Downloads / Changelog: ''
   GitHub releases: ''
   Help: ''
-  Rustube Wiki: ''
+  Veytune Wiki: ''
   FAQ: ''
   Discussions: ''
   Report a problem: ''
@@ -720,7 +720,7 @@ Channel:
   Your search results have returned 0 results: ''
   This channel does not exist: ''
   This channel does not allow searching: ''
-  This channel is age-restricted and currently cannot be viewed in Rustube.: ''
+  This channel is age-restricted and currently cannot be viewed in Veytune.: ''
   Channel Tabs: ''
   Videos:
     Videos: ''
@@ -768,7 +768,7 @@ Channel:
     View Full Post: ''
     Reveal Answers: ''
     Hide Answers: ''
-    Video hidden by Rustube: ''
+    Video hidden by Veytune: ''
     Viewing Posts Only Supported By Invidious: ''
 Video:
   IP block: ''

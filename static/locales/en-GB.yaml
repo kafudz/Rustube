@@ -254,7 +254,7 @@ Settings:
     Auto Load Next Page:
       Label: Auto load next page
       Tooltip: Load additional pages and comments automatically.
-    Open Deep Links In New Window: Open URLs Passed to Rustube in a New Window
+    Open Deep Links In New Window: Open URLs Passed to Veytune in a New Window
     Minimize to system tray: Minimise to system tray
   Theme Settings:
     Theme Settings: 'Theme'
@@ -375,7 +375,7 @@ Settings:
     Disable Smooth Scrolling: Disable smooth scrolling
     Expand Side Bar by Default: Expand side bar by default
     Hide Side Bar Labels: Hide side bar labels
-    Hide Rustube Header Logo: Hide Rustube header logo
+    Hide Veytune Header Logo: Hide Veytune header logo
   Player Settings:
     Player Settings: 'Player'
     Play Next Video: 'Autoplay Recommended Videos'
@@ -486,7 +486,7 @@ Settings:
     Select Export Type: 'Select export type'
     Import Subscriptions: 'Import subscriptions'
     Export Subscriptions: 'Export Subscriptions'
-    Export Rustube: 'Export Rustube'
+    Export Veytune: 'Export Veytune'
     Export YouTube: 'Export YouTube'
     Export NewPipe: 'Export NewPipe'
     Import History: 'Import history'
@@ -512,9 +512,9 @@ Settings:
     Playlist File: Playlist file
     Subscription File: Subscription file
     History File: History file
-    Export Playlists For Older Rustube Versions:
-      Label: Export playlists for older Rustube versions
-      Tooltip: "This option exports videos from all playlists into one playlist named ‘Favourites’.\nHow to export and import videos in playlists for an older version of Rustube:\n1. Export your playlists with this option enabled.\n2. Delete all of your existing playlists using the Remove All playlists option under Privacy settings.\n3. Launch the older version of Rustube and import the exported playlists.’"
+    Export Playlists For Older Veytune Versions:
+      Label: Export playlists for older Veytune versions
+      Tooltip: "This option exports videos from all playlists into one playlist named ‘Favourites’.\nHow to export and import videos in playlists for an older version of Veytune:\n1. Export your playlists with this option enabled.\n2. Delete all of your existing playlists using the Remove All playlists option under Privacy settings.\n3. Launch the older version of Veytune and import the exported playlists.’"
 
     Search history file: Search history file
     Search history: Search history
@@ -599,7 +599,7 @@ Settings:
     Proxy Protocol: Proxy Protocol
     Enable Tor / Proxy: Enable Tor / Proxy
     Proxy Settings: Proxy
-    Proxy Warning: Rustube doesn't have a built-in proxy but can connect to an external proxy, such as one running on your machine like Tor or an external proxy such-as a SOCKS5 proxy provided by some VPNs. If enabled, make sure your proxy/Tor is configured properly, or Rustube won't be able to fetch any data.
+    Proxy Warning: Veytune doesn't have a built-in proxy but can connect to an external proxy, such as one running on your machine like Tor or an external proxy such-as a SOCKS5 proxy provided by some VPNs. If enabled, make sure your proxy/Tor is configured properly, or Veytune won't be able to fetch any data.
     Proxy Username: Proxy Username
     Proxy Password: Proxy Password
   SponsorBlock Settings:
@@ -664,7 +664,7 @@ About:
   Please check for duplicates before posting: Please check for duplicates before posting
   GitHub issues: GitHub issues
   Report a problem: Report a problem
-  Rustube Wiki: Rustube Wiki
+  Veytune Wiki: Veytune Wiki
   GitHub releases: GitHub releases
   Downloads / Changelog: Downloads / Changelog
   Source code: Source code
@@ -672,7 +672,7 @@ About:
   AGPLv3: AGPLv3
   Licensed under the {licenseLink}: Licensed under the {licenseLink}
   Please read the {roomRulesLink}: Please read the {roomRulesLink}
-  Rustube is made possible by {creditsPageLink}: Rustube is made possible by {creditsPageLink}
+  Veytune is made possible by {creditsPageLink}: Veytune is made possible by {creditsPageLink}
 Profile:
   Profile Settings: Profile
   Profile Select: 'Profile Select'
@@ -752,13 +752,13 @@ Channel:
   This channel does not exist: This channel does not exist
   Channel Tabs: Channel tabs
   This channel does not allow searching: This channel does not allow searching
-  This channel is age-restricted and currently cannot be viewed in Rustube.: This channel is age resticted and currently cannot be viewed in Rustube.
+  This channel is age-restricted and currently cannot be viewed in Veytune.: This channel is age resticted and currently cannot be viewed in Veytune.
   Posts:
     This channel currently does not have any posts: This channel currently does not have any posts
     Reveal Answers: Reveal answers
     Hide Answers: Hide answers
     votes: '{votes} votes'
-    Video hidden by Rustube: Video hidden by Rustube
+    Video hidden by Veytune: Video hidden by Veytune
     View Full Post: View Full Post
     Viewing Posts Only Supported By Invidious: Viewing Posts is only supported by Invidious. Head to a channel's community tab to view content there without Invidious.
   Live:
@@ -885,20 +885,20 @@ Video:
     Autoplay is on: Autoplay is on
   IP block: YouTube has blocked your IP address from watching videos, or this video may contain content featuring minors that YouTube restricts access to for signed-out users. If this is an IP block, try switching to a different VPN or proxy.
   Unlisted: Unlisted
-  MembersOnly: Members-only videos cannot be watched with Rustube as they require Google login and paid membership to the uploader's channel.
-  AgeRestricted: Age-restricted videos cannot be watched with Rustube as they require Google login and using an age-verified YouTube account.
+  MembersOnly: Members-only videos cannot be watched with Veytune as they require Google login and paid membership to the uploader's channel.
+  AgeRestricted: Age-restricted videos cannot be watched with Veytune as they require Google login and using an age-verified YouTube account.
   DeArrow:
     Show Original Details: Show Original Details
     Show Modified Details: Show Modified Details
 #& Playlists
-  DRMProtected: DRM protected videos cannot be played in Rustube, as they require proprietary, closed source components. If you want to watch this video please watch it on the official YouTube website in a DRM enabled web browser.
+  DRMProtected: DRM protected videos cannot be played in Veytune, as they require proprietary, closed source components. If you want to watch this video please watch it on the official YouTube website in a DRM enabled web browser.
   Save Watched Progress: Save Watched Progress
   Watched Progress Saved: Watched Progress Saved
   Watch:
     'Remaining preroll-ad time: {remindingTimeSeconds}s': 'Remaining preroll-ad time: {remindingTimeSeconds}s'
     'Remaining SABR backoff time: {remindingTimeSeconds}s': 'Remaining SABR backoff time: {remindingTimeSeconds}s'
   Popout Live Chat: Popout Chat
-  Private: Private videos cannot be watched in Rustube as they require Google login and ownership of the video.
+  Private: Private videos cannot be watched in Veytune as they require Google login and ownership of the video.
   Enable SponsorBlock on Channel: Enable SponsorBlock on Channel
   Disable SponsorBlock on Channel: Disable SponsorBlock on Channel
   Collapse Playlist: Collapse Playlist
@@ -1004,8 +1004,8 @@ No: 'No'
 This video is unavailable because of missing formats. This can happen due to country unavailability.: This video is unavailable because of missing formats. This can happen due to country unavailability.
 Tooltips:
   Subscription Settings:
-    Fetch Feeds from RSS: When enabled, Rustube will use RSS instead of its default method to grab your subscription feed. RSS is faster and prevents IP blocking, but it doesn’t provide certain information like video duration, live status or posts
-    Fetch Automatically: When enabled, Rustube will automatically fetch your subscription feed on startup and when a new window is opened.
+    Fetch Feeds from RSS: When enabled, Veytune will use RSS instead of its default method to grab your subscription feed. RSS is faster and prevents IP blocking, but it doesn’t provide certain information like video duration, live status or posts
+    Fetch Automatically: When enabled, Veytune will automatically fetch your subscription feed on startup and when a new window is opened.
   Player Settings:
     Default Media Format: Set the formats used when a video plays. DASH formats can play higher qualities. Legacy formats are limited to a max of 360p but use less bandwidth. Audio formats are audio only streams.
     Proxy Videos Through Invidious: Will connect to Invidious to serve videos instead of making a direct connection to YouTube.
@@ -1013,15 +1013,15 @@ Tooltips:
     Skip by Scrolling Over Video Player: Use the scroll wheel to skip through the video, MPV style.
   General Settings:
     Region for Trending: The region of trends allows you to pick which country’s trending videos you want to have displayed.
-    Invidious Instance: The Invidious instance that Rustube will connect to for API calls.
-    Thumbnail Preference: All thumbnails throughout Rustube will be replaced with a frame of the video, blurred or hidden instead of the default thumbnail.
-    Fallback to Non-Preferred Backend on Failure: When your preferred API has a problem, Rustube will automatically attempt to use your non-preferred API as a fallback method when enabled.
-    Preferred API Backend: Choose the back-end that Rustube uses to obtain data. The local API is a built-in extractor. The Invidious API requires an Invidious server to connect to.
-    External Link Handling: "Choose the default behaviour when a link, which cannot be opened in Rustube, is clicked.\nBy default Rustube will open the clicked link in your default browser.\n"
-    Open Deep Links In New Window: URLs passed to Rustube, such as by redirect browser extensions or command line arguments, are opened in a new window.
+    Invidious Instance: The Invidious instance that Veytune will connect to for API calls.
+    Thumbnail Preference: All thumbnails throughout Veytune will be replaced with a frame of the video, blurred or hidden instead of the default thumbnail.
+    Fallback to Non-Preferred Backend on Failure: When your preferred API has a problem, Veytune will automatically attempt to use your non-preferred API as a fallback method when enabled.
+    Preferred API Backend: Choose the back-end that Veytune uses to obtain data. The local API is a built-in extractor. The Invidious API requires an Invidious server to connect to.
+    External Link Handling: "Choose the default behaviour when a link, which cannot be opened in Veytune, is clicked.\nBy default Veytune will open the clicked link in your default browser.\n"
+    Open Deep Links In New Window: URLs passed to Veytune, such as by redirect browser extensions or command line arguments, are opened in a new window.
   External Player Settings:
     External Player: Choosing an external player will display an icon, for opening the video (playlist if supported) in the external player, on the thumbnail. Warning, Invidious settings do not affect external players.
-    Custom External Player Executable: By default, Rustube will assume that the chosen external player can be found via the PATH environment variable. If needed, a custom path can be set here.
+    Custom External Player Executable: By default, Veytune will assume that the chosen external player can be found via the PATH environment variable. If needed, a custom path can be set here.
     Ignore Warnings: Suppress warnings for when the current external player does not support the current action (e.g. reversing playlists, etc.).
     Ignore Default Arguments: Do not send any default arguments to the external player aside from the video URL (e.g. playback rate, playlist URL, etc.). Custom arguments will still be passed on.
     Custom External Player Arguments: Any custom command line arguments you want to be passed on to the external player.
@@ -1031,7 +1031,7 @@ Tooltips:
   Distraction Free Settings:
     Hide Channels: Enter a channel ID to hide all videos, playlists and the channel itself from appearing in search, trending, most popular and recommended. The channel ID entered must be a complete match and is case sensitive.
     Hide Subscriptions Live: This setting is overridden by the app-wide ‘{appWideSetting}’ setting, in the ‘{subsection}’ section of the ‘{settingsSection}’
-    Hide Videos, Playlists and Channels Containing Text: Enter a word, word fragment, or phrase (case insensitive) to hide all videos and playlists whose original titles contain it throughout all of Rustube, excluding only History, Your playlists, and videos inside of playlists.
+    Hide Videos, Playlists and Channels Containing Text: Enter a word, word fragment, or phrase (case insensitive) to hide all videos and playlists whose original titles contain it throughout all of Veytune, excluding only History, Your playlists, and videos inside of playlists.
     Hide Videos on Watch: Hides watched videos from the Videos, Shorts, and Live tabs on the Subscription and Channel pages. This does not affect the Home tab on Channel pages
   SponsorBlock Settings:
     UseDeArrowTitles: Replace video titles with user-submitted titles from DeArrow.

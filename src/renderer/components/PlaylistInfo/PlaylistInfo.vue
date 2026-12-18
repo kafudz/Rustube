@@ -645,7 +645,7 @@ const EXPORT_VALUES = [
 ]
 
 const exportNames = computed(() => [
-  `${t('Settings.Data Settings.Export Rustube')} (.db)`,
+  `${t('Settings.Data Settings.Export Veytune')} (.db)`,
   `${t('Settings.Data Settings.Export YouTube')} (.csv)`,
   `${t('User Playlists.Export list of URLs')} (.txt)`,
   t('Close')
@@ -659,7 +659,7 @@ function handleExport(value) {
 
   switch (value) {
     case 'database':
-      exportAsRustubeDatabase()
+      exportAsVeytuneDatabase()
       break
     case 'youtube':
       exportAsYouTubeCsv()
@@ -680,7 +680,7 @@ function getExportFilename(title, extension) {
   return `freetube-playlist-${sanitisedTitle}-${dateStr}.${extension}`
 }
 
-async function exportAsRustubeDatabase() {
+async function exportAsVeytuneDatabase() {
   const exportFileName = getExportFilename(selectedUserPlaylist.value.playlistName, 'db')
 
   const data = JSON.stringify(selectedUserPlaylist.value) + '\n'

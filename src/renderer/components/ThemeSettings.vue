@@ -32,7 +32,7 @@
           @change="updateHideLabelsSideBar"
         />
         <FtToggleSwitch
-          :label="$t('Settings.Theme Settings.Hide Rustube Header Logo')"
+          :label="$t('Settings.Theme Settings.Hide Veytune Header Logo')"
           compact
           :default-value="hideHeaderLogo"
           @change="updateHideHeaderLogo"
