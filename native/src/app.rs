@@ -511,6 +511,37 @@ pub struct RustubeApp {
     egui_ctx: egui::Context,
 }
 
+/// Per-user private runtime directory: `$XDG_RUNTIME_DIR/rustube`,
+/// created (if needed) with mode 0700 on the subdirectory only —
+/// the shared runtime dir itself is never chmodded. Returns None
+/// when no runtime dir exists (rare on desktop Linux); callers
+/// refuse predictable shared-/tmp paths instead of falling back
+/// to them (mpv IPC), or degrade to the public temp dir for
+/// inherently ephemeral files (screenshots).
+fn private_runtime_dir() -> Option<PathBuf> {
+    let dir = dirs::runtime_dir()?.join("rustube");
+    #[cfg(unix)]
+    {
+        use std::io::ErrorKind;
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        // Create with the final mode (no umask window), then enforce
+        // it in case the directory pre-existed with looser modes.
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
+        }
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        if std::fs::create_dir_all(&dir).is_err() {
+            return None;
+        }
+    }
+    Some(dir)
+}
+
 /// Interpret pill input as an address when it looks like one: full or
 /// bare YouTube URLs (watch/shorts/embed/live/youtu.be), bare video
 /// IDs, or any scheme-ful URL. Returns the URL to resolve, or None to
@@ -1200,26 +1231,26 @@ impl RustubeApp {
         #[cfg(unix)]
         let ipc_path = {
             self.mpv_counter = self.mpv_counter.wrapping_add(1);
-            // Per-user runtime dir (0700): a predictable /tmp socket
-            // name could be pre-bound by another local user to take
-            // over playback control.
-            let runtime = dirs::runtime_dir();
-            let base = runtime.clone().unwrap_or_else(std::env::temp_dir);
-            if runtime.is_some() {
-                let _ = std::fs::create_dir_all(&base);
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700));
+            // Private per-user runtime dir (0700 subdir): a predictable
+            // /tmp socket name could be pre-bound by another local
+            // user to take over playback control. With no runtime dir
+            // we refuse the socket entirely — playback falls back to
+            // the external-window launch below without IPC control.
+            let path = private_runtime_dir().map(|base| {
+                let path = base.join(format!(
+                    "rustube-mpv-{}-{}.sock",
+                    std::process::id(),
+                    self.mpv_counter
+                ));
+                let _ = std::fs::remove_file(&path);
+                path
+            });
+            if let Some(path) = &path {
+                command
+                    .arg(format!("--input-ipc-server={}", path.display()))
+                    .arg("--keep-open=yes");
             }
-            let path = base.join(format!(
-                "rustube-mpv-{}-{}.sock",
-                std::process::id(),
-                self.mpv_counter
-            ));
-            let _ = std::fs::remove_file(&path);
-            command
-                .arg(format!("--input-ipc-server={}", path.display()))
-                .arg("--keep-open=yes");
-            Some(path)
+            path
         };
         #[cfg(not(unix))]
         let ipc_path: Option<PathBuf> = None;
@@ -2409,8 +2440,12 @@ impl RustubeApp {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let tmp =
-            std::env::temp_dir().join(format!("rustube-shot-{}-{stamp}.png", std::process::id()));
+        // Private runtime dir when available (0700: no other local
+        // user can guess/squat the path); public temp dir only as a
+        // last resort on platforms without a runtime dir.
+        let tmp = private_runtime_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join(format!("rustube-shot-{}-{stamp}.png", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         session.handle.screenshot_to_file(&tmp.to_string_lossy());
         let (tx, rx) = mpsc::channel();
