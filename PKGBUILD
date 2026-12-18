@@ -3,7 +3,7 @@
 # Build from a clean, empty directory (never from the repository root).
 
 pkgname=veytune-git
-pkgver=0.2.0.r0.g0000000
+pkgver=0.3.0.r0.g0000000
 pkgrel=1
 pkgdesc='Native Rust YouTube client powered by yt-dlp and mpv'
 arch=('x86_64' 'aarch64')

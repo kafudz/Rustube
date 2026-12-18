@@ -1,6 +1,6 @@
 [package]
 name = "veytune"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Veytune: a native Rust YouTube client powered by yt-dlp"
 license = "AGPL-3.0-or-later"

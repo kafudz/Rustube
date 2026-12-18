@@ -1,6 +1,6 @@
 # Veytune release package. Build this file from a clean directory.
 pkgname=veytune
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=3
 pkgdesc='Native Rust YouTube client powered by yt-dlp'
 arch=('x86_64' 'aarch64')
