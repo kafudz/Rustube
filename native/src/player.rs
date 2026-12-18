@@ -245,6 +245,9 @@ pub struct EmbedBasis {
     pub dx: f32,
     /// Player rect top (logical points; unaffected by width changes).
     pub top: f32,
+    /// Pinned-player control strip height reserved below the video
+    /// (logical points; 0 unless pinned under the header while scrolled).
+    pub controls_inset: f32,
     /// Manual sidebar-collapsed preference at sync time.
     pub manual_collapsed: bool,
     /// Logical-to-physical scale (pixels per point) at sync time.
@@ -607,7 +610,12 @@ impl X11Embed {
                             let left_w = if avail < 900.0 { avail } else { avail * 0.67 };
                             let lx = sidebar_w + basis.dx;
                             let ly = basis.top;
-                            let lh = left_w * 9.0 / 16.0;
+                            // Subtract the pinned control strip when the
+                            // basis was captured pinned, so drag-time
+                            // replication doesn't cover the strip either
+                            // (the UI thread's exact sync corrects the
+                            // bottom clamp on the next frame regardless).
+                            let lh = (left_w * 9.0 / 16.0 - basis.controls_inset).max(1.0);
                             // Same calibrated conversion as the capture
                             // site, then clamp inside the parent.
                             let x = ((lx * basis.ppp).round() as i32).clamp(0, size.0 as i32);

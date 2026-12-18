@@ -2281,6 +2281,109 @@ impl RustubeApp {
         }
     }
 
+    /// Compact single-row controls for the pinned player (shown while
+    /// the Watch page is scrolled and the video is pinned under the
+    /// header): transport, skip, seek slider, time, speed cycle,
+    /// fullscreen, PiP. Perf/quality/screenshot/loop stay on the
+    /// in-flow bar, reachable again when scrolled back to the top.
+    fn draw_pinned_controls(
+        session: &mut PlayerSession,
+        pip_active: bool,
+        ui: &mut egui::Ui,
+    ) -> PlayerActions {
+        let mut stop_clicked = false;
+        let mut pip_toggle = false;
+        let mut fullscreen_toggle = false;
+        ui.spacing_mut().item_spacing = egui::Vec2::new(5.0, 4.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_sized(
+                    [28.0, 22.0],
+                    egui::Button::new(if session.paused { "▶" } else { "⏸" }),
+                )
+                .clicked()
+            {
+                session.handle.set_pause(!session.paused);
+            }
+            if ui.add_sized([28.0, 22.0], egui::Button::new("⏹")).clicked() {
+                stop_clicked = true;
+            }
+            if ui
+                .add_sized(
+                    [28.0, 22.0],
+                    egui::Button::new(RichText::new("▣").size(11.0)).fill(if pip_active {
+                        Color32::from_rgb(172, 44, 54)
+                    } else {
+                        Color32::TRANSPARENT
+                    }),
+                )
+                .clicked()
+            {
+                pip_toggle = true;
+            }
+            if ui
+                .add_sized([28.0, 22.0], egui::Button::new("‹10").small())
+                .clicked()
+            {
+                session.handle.seek_relative(-10.0);
+            }
+            if ui
+                .add_sized([28.0, 22.0], egui::Button::new("10›").small())
+                .clicked()
+            {
+                session.handle.seek_relative(10.0);
+            }
+            // Seek slider takes the remaining width (time label, speed
+            // and fullscreen are reserved after it).
+            let mut pos = session.position;
+            let slider_w = (ui.available_width() - 150.0).max(60.0);
+            let resp = ui.add_sized(
+                [slider_w, 22.0],
+                egui::Slider::new(&mut pos, 0.0..=session.duration.max(0.01)).show_value(false),
+            );
+            if resp.drag_stopped() {
+                session.handle.seek_absolute(pos);
+            }
+            ui.label(
+                RichText::new(format!(
+                    "{} / {}",
+                    crate::player::format_time(session.position),
+                    crate::player::format_time(session.duration)
+                ))
+                .size(9.0)
+                .color(Color32::from_gray(200)),
+            );
+            if ui
+                .add_sized(
+                    [36.0, 22.0],
+                    egui::Button::new(format!("{}x", session.speed)).small(),
+                )
+                .clicked()
+            {
+                const PRESETS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+                let next = PRESETS
+                    .iter()
+                    .find(|p| **p > session.speed + 0.01)
+                    .copied()
+                    .unwrap_or(PRESETS[0]);
+                session.speed = next;
+                session.handle.set_speed(next);
+            }
+            if ui
+                .add_sized([28.0, 22.0], egui::Button::new("⛶").small())
+                .clicked()
+            {
+                fullscreen_toggle = true;
+            }
+        });
+        PlayerActions {
+            pip_toggle,
+            stop: stop_clicked,
+            fullscreen_toggle,
+            ..PlayerActions::default()
+        }
+    }
+
     /// Exit PiP mode: re-embed the video and show the Watch page.
     /// Used by the Home sidebar item and the Q keybind.
     fn close_pip(&mut self) {
@@ -3455,6 +3558,11 @@ impl RustubeApp {
         let stacked = avail < 900.0;
         let left_w = if stacked { avail } else { avail * 0.67 };
         let mut captured_rect: Option<(i32, i32, u32, u32)> = None;
+        // Logical rect of the pinned-player control strip (screen coords),
+        // set during capture when the player is pinned under the header;
+        // drawn afterwards as a Foreground area (see below).
+        let mut pinned_strip: Option<egui::Rect> = None;
+        const PINNED_CONTROLS_H: f32 = 30.0;
         let mut draw_left = |ui: &mut egui::Ui| {
             ui.vertical(|ui| {
                 // Main column: player area, title, channel/action row, description.
@@ -3492,8 +3600,21 @@ impl RustubeApp {
                     // content height below it. The bottom clamp keeps a
                     // taller-than-viewport player off the status bar.
                     let clip = ui.clip_rect();
+                    // Pinned = placeholder scrolled above the viewport
+                    // top. Only the playing video gets the strip: the
+                    // mpv child composites above every egui layer, so
+                    // controls overlaid on the video would be hidden
+                    // underneath it — reserving a strip below the
+                    // (shrunken) pinned video keeps them visible and
+                    // clickable. In-flow controls are skipped while
+                    // pinned (they'd scroll away under the video).
+                    let pinned = rect.top() < clip.top() - 0.5
+                        && playing_this
+                        && self.embed.is_some()
+                        && !self.pip;
+                    let inset = if pinned { PINNED_CONTROLS_H } else { 0.0 };
                     let eff_top = rect.top().max(clip.top());
-                    let eff_bottom = (eff_top + rect.height()).min(clip.bottom());
+                    let eff_bottom = (eff_top + rect.height() - inset).min(clip.bottom() - inset);
                     let left = (rect.left() * ppi).round() as i32;
                     let top = (eff_top * ppi).round() as i32;
                     let right = (rect.right() * ppi).round() as i32;
@@ -3505,6 +3626,14 @@ impl RustubeApp {
                     } else {
                         None
                     };
+                    pinned_strip = if pinned && w > 0 && h > 40 {
+                        Some(egui::Rect::from_min_max(
+                            egui::pos2(rect.left(), eff_bottom),
+                            egui::pos2(rect.right(), eff_bottom + PINNED_CONTROLS_H),
+                        ))
+                    } else {
+                        None
+                    };
                     if let Some(embed) = &self.embed {
                         let logical_w = ui.ctx().screen_rect().width();
                         let collapsed_eff = self.sidebar_collapsed || logical_w < 720.0;
@@ -3512,6 +3641,7 @@ impl RustubeApp {
                         embed.set_basis(crate::player::EmbedBasis {
                             dx: rect.left() - sidebar_w,
                             top: eff_top,
+                            controls_inset: inset,
                             manual_collapsed: self.sidebar_collapsed,
                             ppp: ppi,
                             avail,
@@ -3598,7 +3728,10 @@ impl RustubeApp {
                     }
                 }
 
-                {
+                // Pinned: controls live in the strip under the shrunken
+                // video (drawn after this column as a Foreground area);
+                // the in-flow bar would scroll away beneath the embed.
+                if pinned_strip.is_none() {
                     let embed_present = self.embed.is_some();
                     let pip_active = self.pip;
                     let pip_width = self.embed.as_ref().map(|e| e.pip_width()).unwrap_or(320);
@@ -3900,6 +4033,35 @@ impl RustubeApp {
                 ui.add_space(16.0);
                 draw_right(ui);
             });
+        }
+
+        // Pinned-player compact controls: Foreground area over the
+        // scrolling content, in the strip reserved below the shrunken
+        // pinned video (the mpv child composites above every egui
+        // layer, so the strip must sit outside the video rect to stay
+        // visible and clickable).
+        if let Some(strip) = pinned_strip {
+            if playing_this && self.player.is_some() {
+                let pip_active = self.pip;
+                let mut pinned_actions = PlayerActions::default();
+                egui::Area::new(egui::Id::new("pinned-player-controls"))
+                    .fixed_pos(strip.min)
+                    .order(egui::Order::Foreground)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::default()
+                            .fill(Color32::from_black_alpha(215))
+                            .inner_margin(egui::Margin::symmetric(8, 4))
+                            .show(ui, |ui| {
+                                ui.set_width((strip.width() - 16.0).max(0.0));
+                                pinned_actions = Self::draw_pinned_controls(
+                                    self.player.as_mut().expect("checked is_some above"),
+                                    pip_active,
+                                    ui,
+                                );
+                            });
+                    });
+                player_actions = Some(pinned_actions);
+            }
         }
 
         self.video_rect = captured_rect;
