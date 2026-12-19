@@ -6,6 +6,7 @@ mod model;
 mod player;
 mod storage;
 mod ytdlp;
+mod ytjs;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {

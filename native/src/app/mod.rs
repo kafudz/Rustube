@@ -502,6 +502,8 @@ pub struct VeytuneApp {
     dearrow_state: Option<(String, crate::dearrow::Branding)>,
     comments_sender: Sender<(String, Result<Vec<crate::model::Comment>, String>)>,
     comments_receiver: Receiver<(String, Result<Vec<crate::model::Comment>, String>)>,
+    /// Job sender for the embedded-JS (youtubei.js) worker thread.
+    ytjs_sender: Sender<crate::ytjs::YtJsJob>,
     comments: Vec<crate::model::Comment>,
     comments_loading: bool,
     comments_for: Option<String>,
@@ -519,37 +521,6 @@ pub struct VeytuneApp {
     screenshot_open: bool,
     screenshot_receiver: Option<Receiver<Result<PathBuf, String>>>,
     egui_ctx: egui::Context,
-}
-
-/// Per-user private runtime directory: `$XDG_RUNTIME_DIR/veytune`,
-/// created (if needed) with mode 0700 on the subdirectory only —
-/// the shared runtime dir itself is never chmodded. Returns None
-/// when no runtime dir exists (rare on desktop Linux); callers
-/// refuse predictable shared-/tmp paths instead of falling back
-/// to them (mpv IPC), or degrade to the public temp dir for
-/// inherently ephemeral files (screenshots).
-fn private_runtime_dir() -> Option<PathBuf> {
-    let dir = dirs::runtime_dir()?.join("veytune");
-    #[cfg(unix)]
-    {
-        use std::io::ErrorKind;
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        // Create with the final mode (no umask window), then enforce
-        // it in case the directory pre-existed with looser modes.
-        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(_) => return None,
-        }
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    }
-    #[cfg(not(unix))]
-    {
-        if std::fs::create_dir_all(&dir).is_err() {
-            return None;
-        }
-    }
-    Some(dir)
 }
 
 /// Interpret pill input as an address when it looks like one: full or
@@ -770,6 +741,7 @@ impl VeytuneApp {
         let (thumb_tx, thumb_rx) = mpsc::channel();
         let (dearrow_tx, dearrow_rx) = mpsc::channel();
         let (comments_tx, comments_rx) = mpsc::channel();
+        let (ytjs_tx, ytjs_rx) = mpsc::channel();
         let settings = storage::load_settings();
         let download_directory_edit = settings.download_directory.clone();
         let invidious_instance_edit = settings.invidious_instance.clone();
@@ -782,6 +754,10 @@ impl VeytuneApp {
             let result = version_probe.version().map_err(|error| error.to_string());
             let _ = version_tx.send(result);
         });
+        // Embedded-JS worker (experimental Setting, off by default):
+        // owns the rustyscript runtime lazily on first job and falls
+        // back to yt-dlp per job on any failure.
+        workers.spawn(move || crate::ytjs::run_worker(ytjs_rx));
 
         let library = storage::load_library();
 
@@ -844,6 +820,7 @@ impl VeytuneApp {
             dearrow_state: None,
             comments_sender: comments_tx,
             comments_receiver: comments_rx,
+            ytjs_sender: ytjs_tx,
             comments: Vec::new(),
             comments_loading: false,
             comments_for: None,
@@ -948,21 +925,34 @@ impl VeytuneApp {
         }
         let search_cancel = Arc::new(AtomicBool::new(false));
         self.search_cancel = Some(search_cancel.clone());
-        self.workers.spawn(move || {
-            // Addresses (bare or scheme-ful) resolve through video_info
-            // instead of being treated as search text.
-            let result = if let Some(url) = &address {
-                ytdlp
-                    .video_info_with_cancel(url, &search_cancel)
-                    .map(|video| vec![video])
-            } else if let Some(instance) = &invidious {
-                crate::invidious::search(instance, &query, 20)
-            } else {
-                ytdlp.search_with_cancel(&query, 20, &search_cancel)
-            }
-            .map_err(|error| error.to_string());
-            let _ = sender.send((generation, result));
-        });
+        if self.settings.ytjs_enabled && invidious.is_none() {
+            // Experimental embedded-JS backend; the worker falls back
+            // to yt-dlp itself on any failure.
+            let _ = self.ytjs_sender.send(crate::ytjs::YtJsJob::Search {
+                generation,
+                query: query.clone(),
+                url: address.clone(),
+                cancel: search_cancel.clone(),
+                ytdlp: self.ytdlp.clone(),
+                reply: sender,
+            });
+        } else {
+            self.workers.spawn(move || {
+                // Addresses (bare or scheme-ful) resolve through video_info
+                // instead of being treated as search text.
+                let result = if let Some(url) = &address {
+                    ytdlp
+                        .video_info_with_cancel(url, &search_cancel)
+                        .map(|video| vec![video])
+                } else if let Some(instance) = &invidious {
+                    crate::invidious::search(instance, &query, 20)
+                } else {
+                    ytdlp.search_with_cancel(&query, 20, &search_cancel)
+                }
+                .map_err(|error| error.to_string());
+                let _ = sender.send((generation, result));
+            });
+        }
         self.search_receiver = Some(receiver);
         self.busy = true;
         self.error_message = None;

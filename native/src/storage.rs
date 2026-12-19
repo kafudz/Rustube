@@ -28,6 +28,11 @@ pub struct Settings {
     pub dearrow: bool,
     /// Use an Invidious instance instead of yt-dlp for search/feed fetching.
     pub invidious_enabled: bool,
+    /// Experimental: embedded youtubei.js (Deno via rustyscript) for
+    /// search, URL resolution, and comments instead of yt-dlp. Off by
+    /// default; any failure falls back to yt-dlp. Playback/downloads
+    /// always use yt-dlp. Adds ~62MB to the binary (V8).
+    pub ytjs_enabled: bool,
     /// Invidious instance host (e.g. `inv.nadeko.net`); used only when enabled.
     pub invidious_instance: String,
     /// Player quality preference: `"auto"` (settings cap), a height cap
@@ -53,11 +58,43 @@ impl Default for Settings {
             caption_lang: String::new(),
             dearrow: false,
             invidious_enabled: false,
+            ytjs_enabled: false,
             invidious_instance: String::new(),
             quality_override: "auto".to_owned(),
             performance: "balanced".to_owned(),
         }
     }
+}
+
+/// Per-user private runtime directory: `$XDG_RUNTIME_DIR/veytune`,
+/// created (if needed) with mode 0700 on the subdirectory only —
+/// the shared runtime dir itself is never chmodded. Returns None
+/// when no runtime dir exists (rare on desktop Linux); callers
+/// refuse predictable shared-/tmp paths instead of falling back
+/// to them (mpv IPC), or degrade to the public temp dir for
+/// inherently ephemeral files (screenshots).
+pub(crate) fn private_runtime_dir() -> Option<PathBuf> {
+    let dir = dirs::runtime_dir()?.join("veytune");
+    #[cfg(unix)]
+    {
+        use std::io::ErrorKind;
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        // Create with the final mode (no umask window), then enforce
+        // it in case the directory pre-existed with looser modes.
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(_) => return None,
+        }
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        if std::fs::create_dir_all(&dir).is_err() {
+            return None;
+        }
+    }
+    Some(dir)
 }
 
 fn default_download_dir() -> String {

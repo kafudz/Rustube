@@ -196,7 +196,7 @@ impl VeytuneApp {
             // user to take over playback control. With no runtime dir
             // we refuse the socket entirely — playback falls back to
             // the external-window launch below without IPC control.
-            let path = private_runtime_dir().map(|base| {
+            let path = storage::private_runtime_dir().map(|base| {
                 let path = base.join(format!(
                     "veytune-mpv-{}-{}.sock",
                     std::process::id(),
@@ -683,7 +683,7 @@ impl VeytuneApp {
         // Private runtime dir when available (0700: no other local
         // user can guess/squat the path); public temp dir only as a
         // last resort on platforms without a runtime dir.
-        let tmp = private_runtime_dir()
+        let tmp = storage::private_runtime_dir()
             .unwrap_or_else(std::env::temp_dir)
             .join(format!("veytune-shot-{}-{stamp}.png", std::process::id()));
         let _ = std::fs::remove_file(&tmp);

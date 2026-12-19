@@ -21,8 +21,11 @@ raw-window-handle = "0.6"
 x11rb = "0.13"
 libc = "0.2"
 sha2 = "0.10"
-serde = { version = "1.0", features = ["derive"] }
+serde = { version = "=1.0.219", features = ["derive"] }
 serde_json = "1.0"
+# Experimental embedded-JS backend (Settings toggle, off by default):
+# runs the youtubei.js browser bundle in-process via Deno/V8.
+rustyscript = { version = "0.12.3", features = ["web"] }
 url = "2.5"
 
 [profile.release]

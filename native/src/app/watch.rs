@@ -14,11 +14,20 @@ impl VeytuneApp {
         let sender = self.comments_sender.clone();
         let video_id = video.id.clone();
         let url = video.display_url();
-        let ytdlp = self.ytdlp.clone();
-        self.workers.spawn(move || {
-            let result = ytdlp.comments(&url, 20).map_err(|e| e.to_string());
-            let _ = sender.send((video_id, result));
-        });
+        if self.settings.ytjs_enabled {
+            let _ = self.ytjs_sender.send(crate::ytjs::YtJsJob::Comments {
+                video_id,
+                url,
+                ytdlp: self.ytdlp.clone(),
+                reply: sender,
+            });
+        } else {
+            let ytdlp = self.ytdlp.clone();
+            self.workers.spawn(move || {
+                let result = ytdlp.comments(&url, 20).map_err(|e| e.to_string());
+                let _ = sender.send((video_id, result));
+            });
+        }
         self.status_message = "Loading comments (yt-dlp extraction can take a while)…".to_owned();
     }
 

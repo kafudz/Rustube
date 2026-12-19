@@ -411,6 +411,10 @@ impl VeytuneApp {
             &mut self.settings.invidious_enabled,
             "Use Invidious instance for search/feed instead of yt-dlp",
         );
+        ui.checkbox(
+            &mut self.settings.ytjs_enabled,
+            "Experimental: embedded youtubei.js (Deno) for search/comments/URLs instead of yt-dlp (falls back on failure)",
+        );
         ui.horizontal(|ui| {
             ui.label("Instance:");
             ui.text_edit_singleline(&mut self.invidious_instance_edit);
